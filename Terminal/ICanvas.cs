@@ -88,8 +88,6 @@ public interface ICanvas
     /// <summary>Limpia toda la superficie.</summary>
     public void Clear();
 
-
-
     /// <summary>
     /// Crea un canvas virtual dentro de esta superficie, desde (x1, y1) hasta (x2, y2).
     /// </summary>
@@ -99,5 +97,5 @@ public interface ICanvas
     /// <param name="y2">Fila final base 0 (inclusive).</param>
     /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es negativa.</exception>
     /// <returns>El canvas virtual creado.</returns>
-    public VirtualCanvas CreateSubCanvas(int x1, int y1, int x2, int y2);
+    public VirtualCanvas CreateSubCanvas(ushort x1, ushort y1, ushort x2, ushort y2);
 }

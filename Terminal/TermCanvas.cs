@@ -50,8 +50,8 @@ public class TermCanvas : ICanvas
     private static readonly Rune SpaceRune = new(' ');
     private static readonly Rune EmptyRune = new('\0');
 
-    private int _width;
-    private int _height;
+    private ushort _width;
+    private ushort _height;
     private bool _anyDirty = true;
     private bool _forceClearScreen = false;
     private (int X, int Y)? _pendingClearScreen = null; // Guarda la Y para el \x1b[J
@@ -73,12 +73,12 @@ public class TermCanvas : ICanvas
     /// <summary>
     /// Obtiene el ancho actual del canvas.
     /// </summary>
-    public int Width { get { lock (_syncLock) return _width; } }
+    public ushort Width { get { lock (_syncLock) return _width; } }
 
     /// <summary>
     /// Obtiene el alto actual del canvas.
     /// </summary>
-    public int Height { get { lock (_syncLock) return _height; } }
+    public ushort Height { get { lock (_syncLock) return _height; } }
 
 
     public Rect Area { get { lock (_syncLock) return new() { Height = Height, Width = Width, X = 0, Y = 0 }; } }
@@ -101,7 +101,7 @@ public class TermCanvas : ICanvas
     /// <param name="newWidth">Nuevo ancho.</param>
     /// <param name="newHeight">Nuevo alto.</param>
     /// <exception cref="ArgumentOutOfRangeException">Si el ancho o alto son menores o iguales a 0.</exception>
-    private void Resize(int newWidth, int newHeight)
+    private void Resize(ushort newWidth, ushort newHeight)
     {
         lock (_syncLock)
         {
@@ -130,8 +130,8 @@ public class TermCanvas : ICanvas
         {
             int width = Console.WindowWidth, height = Console.WindowHeight;
 
-            _width = width;
-            _height = height;
+            _width = (ushort)width;
+            _height = (ushort)height;
             _frontBuffer = new Cell[width, height];
             _buffer = new Cell[width, height];
             _dirty = new bool[width, height];
@@ -474,7 +474,7 @@ public class TermCanvas : ICanvas
             _lastCursorVisible = CursorVisible;
             output = sb.Length > 0 ? sb.ToString() : null;
 
-            Resize(Console.WindowWidth, Console.WindowHeight);
+            Resize((ushort)Console.WindowWidth, (ushort)Console.WindowHeight);
         }
         if (output != null)
             Console.Write(output);
@@ -609,6 +609,6 @@ public class TermCanvas : ICanvas
     /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es negativa o el
     /// rectángulo se sale del canvas.</exception>
     /// <returns>El canvas virtual creado.</returns>
-    public VirtualCanvas CreateSubCanvas(int x1, int y1, int x2, int y2)
+    public VirtualCanvas CreateSubCanvas(ushort x1, ushort y1, ushort x2, ushort y2)
         => new(this, x1, y1, x2, y2);
 }
