@@ -3,7 +3,7 @@
 using System;
 using TermFlow.Core;
 
-namespace TermFlow.Dev;
+namespace TermFlow.Terminal;
 
 /// <summary>
 /// Canvas virtual dentro de un <see cref="TermCanvas"/>: un rectángulo con coordenadas propias
@@ -15,17 +15,7 @@ public sealed class VirtualCanvas : ICanvas
     /// <summary>Canvas padre sobre el que se dibuja todo el contenido.</summary>
     private readonly TermCanvas _parent;
 
-    /// <summary>Columna absoluta (base 0) del canvas padre donde empieza.</summary>
-    public int X { get; private set; }
-
-    /// <summary>Fila absoluta (base 0) del canvas padre donde empieza.</summary>
-    public int Y { get; private set; }
-
-    /// <summary>Ancho en celdas. No crece si el padre se agranda.</summary>
-    public int Width { get; private set; }
-
-    /// <summary>Alto en celdas. No crece si el padre se agranda.</summary>
-    public int Height { get; private set; }
+    public Rect Area { get; }
 
     /// <summary>
     /// Inicializa el canvas virtual sobre el rectángulo indicado, en coordenadas absolutas del
@@ -54,10 +44,8 @@ public sealed class VirtualCanvas : ICanvas
         if (x2 >= parent.Width)
             throw new ArgumentOutOfRangeException(nameof(x2), "El rectángulo se sale del canvas padre.");
 
-
         _parent = parent;
-        X = x1; Y = y1;
-        Width = x2 - x1 + 1; Height = y2 - y1 + 1;
+        Area = new() { Height = y2 - y1 + 1, Width = x2 - x1 + 1, X = x1, Y = y1 };
     }
 
     /// <summary>
@@ -80,18 +68,18 @@ public sealed class VirtualCanvas : ICanvas
         if (y1 > y2) (y1, y2) = (y2, y1);
 
         // El rectángulo tiene que entrar en este canvas
-        if (x2 >= Width || y2 >= Height)
+        if (x2 >= Area.Width || y2 >= Area.Height)
             throw new ArgumentOutOfRangeException("El rectángulo se sale de este canvas.");
 
 
         // Intersectamos el borde lejano con este sub-canvas (el cercano ya es >= 0 validado)
-        int nx2 = Math.Min(X + x2, X + Width - 1);
-        int ny2 = Math.Min(Y + y2, Y + Height - 1);
+        int nx2 = Math.Min(Area.X + x2, Area.X + Area.Width - 1);
+        int ny2 = Math.Min(Area.Y + y2, Area.Y + Area.Height - 1);
 
-        if (nx2 < X + x1 || ny2 < Y + y1)
+        if (nx2 < Area.X + x1 || ny2 < Area.Y + y1)
             throw new ArgumentOutOfRangeException("El rectángulo queda fuera de este sub-canvas.");
 
-        return new VirtualCanvas(_parent, X + x1, Y + y1, nx2, ny2);
+        return new VirtualCanvas(_parent, Area.X + x1, Area.Y + y1, nx2, ny2);
     }
 
     /// <summary>
@@ -108,10 +96,10 @@ public sealed class VirtualCanvas : ICanvas
     public void WriteAt(int x, int y, string text, AnsiColor color = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (y < 0 || y >= Height) throw new ArgumentOutOfRangeException(nameof(y), "La fila Y está fuera del sub-canvas.");
+        if (y < 0 || y >= Area.Height) throw new ArgumentOutOfRangeException(nameof(y), "La fila Y está fuera del sub-canvas.");
         if (x < 0) throw new ArgumentOutOfRangeException(nameof(x), "La columna X no puede ser negativa.");
 
-        _parent.WriteClipped(X + x, Y + y, text, color, false, X + Width - 1);
+        _parent.WriteClipped(Area.X + x, Area.Y + y, text, color, false, Area.X + Area.Width - 1);
     }
 
     /// <summary>
@@ -129,15 +117,15 @@ public sealed class VirtualCanvas : ICanvas
     public void WriteVertical(int x, int y, string text, AnsiColor color = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (x < 0 || x >= Width) throw new ArgumentOutOfRangeException(nameof(x), "La columna X está fuera del sub-canvas.");
+        if (x < 0 || x >= Area.Width) throw new ArgumentOutOfRangeException(nameof(x), "La columna X está fuera del sub-canvas.");
         if (y < 0) throw new ArgumentOutOfRangeException(nameof(y), "La fila Y no puede ser negativa.");
 
-        _parent.WriteClipped(X + x, Y + y, text, color, true, Y + Height - 1);
+        _parent.WriteClipped(Area.X + x, Area.Y + y, text, color, true, Area.Y + Area.Height - 1);
     }
 
     /// <summary>Limpia todo el sub-canvas.</summary>
     public void Clear()
-        => ClearArea(0, 0, Width - 1, Height - 1);
+        => ClearArea(0, 0, Area.Width - 1, Area.Height - 1);
 
     /// <summary>
     /// Limpia una fila del canvas virtual, únicamente sus columnas (no toda la fila del padre).
@@ -146,9 +134,9 @@ public sealed class VirtualCanvas : ICanvas
     /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="y"/> está fuera del rango del canvas virtual.</exception>
     public void ClearLine(int y)
     {
-        if (y < 0 || y >= Height)
+        if (y < 0 || y >= Area.Height)
             throw new ArgumentOutOfRangeException(nameof(y), "La fila está fuera del sub-canvas.");
-        ClearArea(0, y, Width - 1, y);
+        ClearArea(0, y, Area.Width - 1, y);
     }
 
     /// <summary>
@@ -170,11 +158,11 @@ public sealed class VirtualCanvas : ICanvas
         if (y1 > y2) (y1, y2) = (y2, y1);
 
         // Limitamos al sub-canvas para no borrar fuera de él
-        x2 = Math.Min(x2, Width - 1);
-        y2 = Math.Min(y2, Height - 1);
+        x2 = Math.Min(x2, Area.Width - 1);
+        y2 = Math.Min(y2, Area.Height - 1);
         if (x1 > x2 || y1 > y2) return; // El área quedó afuera
 
-        _parent.ClearArea(X + x1, Y + y1, X + x2, Y + y2);
+        _parent.ClearArea(Area.X + x1, Area.Y + y1, Area.X + x2, Area.Y + y2);
     }
 
     /// <summary>
@@ -192,16 +180,16 @@ public sealed class VirtualCanvas : ICanvas
     /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="x"/> o <paramref name="y"/> están fuera del canvas virtual.</exception>
     public void ClearLineFrom(int x, int y, int length = 0)
     {
-        if (y < 0 || y >= Height)
+        if (y < 0 || y >= Area.Height)
             throw new ArgumentOutOfRangeException(nameof(y), "La fila está fuera del sub-canvas.");
-        if (x < 0 || x >= Width)
+        if (x < 0 || x >= Area.Width)
             throw new ArgumentOutOfRangeException(nameof(x), "La columna está fuera del sub-canvas.");
 
         if (length == 0)
-            ClearArea(x, y, Width - 1, y);
+            ClearArea(x, y, Area.Width - 1, y);
         else
         {
-            int endX = length < 0 ? Width - (-length) - 1 : x + length - 1;
+            int endX = length < 0 ? Area.Width - (-length) - 1 : x + length - 1;
             if (endX >= x) ClearArea(x, y, endX, y);
         }
     }
@@ -214,8 +202,8 @@ public sealed class VirtualCanvas : ICanvas
     /// <exception cref="ArgumentOutOfRangeException">Si las coordenadas (x, y) están fuera del canvas virtual.</exception>
     public void ClearFromPoint(int x, int y)
     {
-        if (y < 0 || y >= Height || x < 0 || x >= Width)
+        if (y < 0 || y >= Area.Height || x < 0 || x >= Area.Width)
             throw new ArgumentOutOfRangeException("Las coordenadas (x, y) están fuera del sub-canvas.");
-        ClearArea(x, y, Width - 1, Height - 1);
+        ClearArea(x, y, Area.Width - 1, Area.Height - 1);
     }
 }

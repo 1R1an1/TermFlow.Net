@@ -1,3 +1,5 @@
+using TermFlow.Terminal;
+
 namespace TermFlow.Core;
 
 public interface IWidget

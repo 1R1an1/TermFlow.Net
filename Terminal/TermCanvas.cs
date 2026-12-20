@@ -5,9 +5,10 @@ using System.Collections.Generic;
 using System.Text;
 using System.Threading;
 using TermFlow.Core;
+using TermFlow.Dev;
 using Wcwidth;
 
-namespace TermFlow.Dev;
+namespace TermFlow.Terminal;
 
 /// <summary>
 /// Motor de renderizado intermedio (Canvas Virtual) para consola.
@@ -84,15 +85,9 @@ public class TermCanvas : ICanvas
     /// </summary>
     public int Height { get { lock (_syncLock) return _height; } }
 
-    /// <summary>
-    /// Obtiene la posicion X del canvas.
-    /// </summary>
-    public int X { get => 0; }
 
-    /// <summary>
-    /// Obtiene la posicion Y del canvas.
-    /// </summary>
-    public int Y { get => 0; }
+    public Rect Area { get { lock (_syncLock) return new() { Height = Height, Width = Width, X = 0, Y = 0 }; } }
+
 
     private int _minDirtyY = int.MaxValue;
     private int _maxDirtyY = int.MinValue;
@@ -370,7 +365,7 @@ public class TermCanvas : ICanvas
     /// y escribe donde haya bloques de caracteres que cambiaron (Dirty).
     /// Si <see cref="_forceClearScreen"/> está activo, manda un ANSI Clear limpiando la consola entera antes de renderizar.
     /// </summary>
-    public void Flush()
+    internal void Flush()
     {
         string output;
 

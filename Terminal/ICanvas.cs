@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (c) 2026 1R1an1 */
-using TermFlow.Dev;
+using TermFlow.Core;
 
-namespace TermFlow.Core;
+namespace TermFlow.Terminal;
 
 /// <summary>
 /// Contrato común para superficies de dibujo de caracteres en 2D con coordenadas propias base 0.
@@ -12,17 +12,10 @@ namespace TermFlow.Core;
 /// </summary>
 public interface ICanvas
 {
-    /// <summary>Obtiene la posicion X del canvas.</summary>
-    public int X { get; }
-
-    /// <summary>Obtiene la posicion Y del canvas.</summary>
-    public int Y { get; }
-
-    /// <summary>Obtiene el ancho de la superficie, en celdas.</summary>
-    public int Width { get; }
-
-    /// <summary>Obtiene el alto de la superficie, en celdas.</summary>
-    public int Height { get; }
+    /// <summary>
+    /// Representa la posicion del canvas en la terminal
+    /// </summary>
+    public Rect Area { get; }
 
     /// <summary>
     /// Escribe texto de forma horizontal a partir de una posición.

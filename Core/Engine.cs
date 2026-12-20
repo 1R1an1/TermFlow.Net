@@ -4,6 +4,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 using TermFlow.Dev;
+using TermFlow.Terminal;
 
 namespace TermFlow.Core;
 
@@ -85,15 +86,14 @@ public static class Engine
         initilized = true;
     }
 
-    public static void Run(Action<TermCanvas> action)
+    public static void Run(Action<DefaultTerminal> action)
     {
         if (!initilized)
             Setup();
 
-        AlternateBuffer(true);
-        var term = new TermCanvas();
+        var term = new DefaultTerminal();
         action(term);
-        AlternateBuffer(false);
+        term.Dispose();
     }
 
     /// <summary>
