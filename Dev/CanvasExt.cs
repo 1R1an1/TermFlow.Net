@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using TermFlow.Core;
+using TermFlow.Terminal;
 
 namespace TermFlow.Dev.CanvasExt;
 

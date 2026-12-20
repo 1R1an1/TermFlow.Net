@@ -61,11 +61,6 @@ public class TermCanvas : ICanvas
     private (int X, int Y)? _lastCursorPos;
 
     /// <summary>
-    /// Última fila donde quedó el cursor de la terminal al final del Flush inline anterior.
-    /// </summary>
-    private int _lastInlineCursorY = 0;
-
-    /// <summary>
     /// Obtiene o establece donde se posicionará el cursor real (base 0) de la consola en el próximo <see cref="Flush"/>.
     /// </summary>
     public (int X, int Y)? CursorPos { get; set; } = null;
@@ -394,8 +389,6 @@ public class TermCanvas : ICanvas
                 if (_pendingClearScreen.HasValue && _pendingClearScreen.Value.Y < startY)
                     startY = _pendingClearScreen.Value.Y;
                 endY = Math.Min(_height - 1, _maxDirtyY);
-
-                int inlineCurrentY = _lastInlineCursorY;
 
                 for (int y = startY; y <= endY; y++)
                 {

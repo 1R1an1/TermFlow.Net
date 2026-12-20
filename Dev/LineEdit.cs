@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using TermFlow.Components.FullScreen;
+// using TermFlow.Components.FullScreen;
 using TermFlow.Core;
 
 namespace TermFlow.Dev
@@ -168,9 +168,9 @@ namespace TermFlow.Dev
 
             while (!_isFinished && !token.IsCancellationRequested)
             {
-                var currentKey = LivePanel.IsActive ? await LivePanel.WaitForKeyAsync(token) : InputReader.ReadInput().KeyInfo;
-                var evt = new ConsoleInputEvent { Type = InputEventType.Key, KeyInfo = currentKey };
-                _router.Handle(evt);
+                // var currentKey = LivePanel.IsActive ? await LivePanel.WaitForKeyAsync(token) : (await InputReader.ReadInputAsync(Timeout.Infinite)).KeyInfo;
+                // var evt = new ConsoleInputEvent { Type = InputEventType.Key, KeyInfo = currentKey };
+                // _router.Handle(evt);
             }
 
             return _isFinished ? _buffer.ToString() : null;

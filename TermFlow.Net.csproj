@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Compile Remove="TermFlow.Demo\**" />
+    <Compile Remove="Components\**" />
   </ItemGroup>
 
   <ItemGroup>
