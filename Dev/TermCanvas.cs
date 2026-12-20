@@ -2,10 +2,8 @@
  * Copyright (c) 2026 1R1an1 */
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using TermFlow.Core;
 using Wcwidth;
 
@@ -13,12 +11,12 @@ namespace TermFlow.Dev;
 
 /// <summary>
 /// Motor de renderizado intermedio (Canvas Virtual) para consola.
-/// Mantiene un mapa de la pantalla en memoria y genera un único string optimizado 
+/// Mantiene un mapa de la pantalla en memoria y genera un único string optimizado
 /// con secuencias ANSI para un solo <see cref="Console.Write(string)"/>, evitando el parpadeo.
-/// Implementa renderizado diferencial (Dirty Tracking), actualizando únicamente 
+/// Implementa renderizado diferencial (Dirty Tracking), actualizando únicamente
 /// las celdas que cambiaron desde el último frame para maximizar el rendimiento.
 /// </summary>
-public class TermCanvas : ICanvas, IDisposable
+public class TermCanvas : ICanvas
 {
     /// <summary>
     /// Representa una celda individual del canvas virtual en memoria.
@@ -33,7 +31,7 @@ public class TermCanvas : ICanvas, IDisposable
 
         /// <summary>
         /// El código ANSI (color/estilo) aplicado al carácter.
-        /// Se almacena como <see cref="string"/> para facilitar la acumulación de múltiples secuencias ANSI 
+        /// Se almacena como <see cref="string"/> para facilitar la acumulación de múltiples secuencias ANSI
         /// (ej: color de frente + negrita) sin instanciar objetos complejos.
         /// </summary>
         public string ColorCode;
@@ -56,20 +54,10 @@ public class TermCanvas : ICanvas, IDisposable
     private bool _anyDirty = true;
     private bool _forceClearScreen = false;
     private (int X, int Y)? _pendingClearScreen = null; // Guarda la Y para el \x1b[J
-    private readonly Dictionary<int, int> _pendingClearLineX = new(); // Y -> X para el \x1b[K
+    private readonly Dictionary<int, int> _pendingClearLineX = []; // Y -> X para el \x1b[K
     private string _cursorColor = ThemeColors.Reset;
     private bool? _lastCursorVisible = null;
     private (int X, int Y)? _lastCursorPos;
-
-    /// <summary>
-    /// Indica si el canvas opera en modo inline.
-    /// </summary>
-    private bool _isInline = false;
-
-    /// <summary>
-    /// Cantidad de filas del canvas que ya fueron emitidas al flujo de la consola en modo inline.
-    /// </summary>
-    private int _inlineHeight = 0;
 
     /// <summary>
     /// Última fila donde quedó el cursor de la terminal al final del Flush inline anterior.
@@ -96,131 +84,25 @@ public class TermCanvas : ICanvas, IDisposable
     /// </summary>
     public int Height { get { lock (_syncLock) return _height; } }
 
-    private CancellationTokenSource _resizeCts;
-    private bool _automaticResize = false;
+    /// <summary>
+    /// Obtiene la posicion X del canvas.
+    /// </summary>
+    public int X { get => 0; }
+
+    /// <summary>
+    /// Obtiene la posicion Y del canvas.
+    /// </summary>
+    public int Y { get => 0; }
+
     private int _minDirtyY = int.MaxValue;
     private int _maxDirtyY = int.MinValue;
 
     private readonly Lock _syncLock = new();
 
     /// <summary>
-    /// Inicializa una nueva instancia de <see cref="TermCanvas"/> con un tamaño fijo.
+    /// Inicializa una nueva instancia de <see cref="TermCanvas"/>.
     /// </summary>
-    /// <param name="width">Ancho inicial del canvas.</param>
-    /// <param name="height">Alto inicial del canvas.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Si el ancho o alto son menores o iguales a 0.</exception>
-    public TermCanvas(int width, int height)
-        => Init(width, height);
-
-    /// <summary>
-    /// Inicializa una nueva instancia de <see cref="TermCanvas"/> con soporte opcional para redimensionamiento automático.
-    /// </summary>
-    /// <param name="automaticResize">Si es <c>true</c>, el canvas detecta automáticamente cambios en el tamaño de la consola.</param>
-    /// <param name="resizeCanvas">Si es <c>true</c>, el canvas de va a redimencionar si <paramref name="automaticResize"/> este activo, en caso contrario no se redimenciona.</param>
-    /// <param name="resizeIntervalms">Intervalo en milisegundos para comprobar cambios de tamaño.</param>
-    /// <param name="onResize">Callback opcional que se invoca cuando la consola cambia de tamaño, recibiendo la instancia del canvas y el lock de sincronización interno.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="resizeIntervalms"/> es menor o igual a 0.</exception>
-    [OverloadResolutionPriority(0)]
-    public TermCanvas(bool automaticResize = false, bool resizeCanvas = true, int resizeIntervalms = 250, Func<TermCanvas, Lock, Task> onResize = null)
-    {
-        if (resizeIntervalms <= 0) throw new ArgumentOutOfRangeException(nameof(resizeIntervalms), "El intervalo debe ser mayor a 0.");
-
-        _automaticResize = automaticResize;
-        if (automaticResize)
-        {
-            _resizeCts = new CancellationTokenSource();
-            int _lastHeight = Console.WindowHeight, _lastWidth = Console.WindowWidth;
-            Init(_lastWidth, _lastHeight);
-            ThreadPool.QueueUserWorkItem(async _ =>
-            {
-                try
-                {
-                    while (!_resizeCts.Token.IsCancellationRequested)
-                    {
-                        int width = Console.WindowWidth, height = Console.WindowHeight;
-                        if (width != _lastWidth || height != _lastHeight)
-                        {
-                            lock (_syncLock)
-                            {
-                                _lastWidth = width;
-                                _lastHeight = height;
-                                if (resizeCanvas)
-                                    Resize(_lastWidth, _lastHeight);
-                            }
-                            if (onResize is not null)
-                                await onResize.Invoke(this, _syncLock);
-                        }
-                        await Task.Delay(resizeIntervalms, _resizeCts.Token);
-                    }
-                }
-                catch (TaskCanceledException) when (_resizeCts.IsCancellationRequested) { }
-            });
-        }
-        else
-            Init(Console.WindowWidth, Console.WindowHeight);
-    }
-
-    /// <summary>
-    /// Inicializa una nueva instancia de <see cref="TermCanvas"/> con soporte opcional para redimensionamiento automático.
-    /// </summary>
-    /// <param name="automaticResize">Si es <c>true</c>, el canvas detecta automáticamente cambios en el tamaño de la consola.</param>
-    /// <param name="resizeCanvas">Si es <c>true</c>, el canvas de va a redimencionar si <paramref name="automaticResize"/> este activo, en caso contrario no se redimenciona.</param>
-    /// <param name="resizeIntervalms">Intervalo en milisegundos para comprobar cambios de tamaño.</param>
-    /// <param name="onResize">Callback opcional que se invoca cuando la consola cambia de tamaño, recibiendo la instancia del canvas y el lock de sincronización interno.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="resizeIntervalms"/> es menor o igual a 0.</exception>
-    [OverloadResolutionPriority(1)]
-    public TermCanvas(bool automaticResize = false, bool resizeCanvas = true, int resizeIntervalms = 250, Action<TermCanvas, Lock> onResize = null)
-        : this(automaticResize, resizeCanvas, resizeIntervalms, (tc, lc) => { onResize?.Invoke(tc, lc); return Task.CompletedTask; }) { }
-
-    /// <summary>
-    /// Inicializa una nueva instancia de <see cref="TermCanvas"/> en modo inline.
-    /// El canvas convive con el flujo normal de la consola, respeta el historial anterior.
-    /// </summary>
-    /// <param name="initialHeight">Alto inicial del canvas, en celdas.</param>
-    /// <param name="automaticResize">Si es <c>true</c>, el canvas detecta automáticamente cambios en el tamaño de la consola.</param>
-    /// <param name="resizeCanvas">Si es <c>true</c>, el canvas de va a redimencionar si <paramref name="automaticResize"/> este activo, en caso contrario no se redimenciona.</param>
-    /// <param name="resizeIntervalms">Intervalo en milisegundos para detectar cambios en el ancho de la consola.</param>
-    /// <param name="onResize">Callback opcional que se invoca cuando el ancho de la consola cambia, recibiendo la instancia del canvas y el lock de sincronización interno.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="initialHeight"/> o <paramref name="resizeIntervalms"/> son menores o iguales a 0.</exception>
-    public TermCanvas(int initialHeight, bool automaticResize = false, bool resizeCanvas = true, int resizeIntervalms = 250, Action<TermCanvas, Lock, int> onResize = null)
-    {
-        if (initialHeight <= 0) throw new ArgumentOutOfRangeException(nameof(initialHeight), "El alto inicial debe ser mayor a 0.");
-        if (resizeIntervalms <= 0) throw new ArgumentOutOfRangeException(nameof(resizeIntervalms), "El intervalo debe ser mayor a 0.");
-        _isInline = true;
-        _inlineHeight = 0;
-
-        _automaticResize = automaticResize;
-        if (automaticResize)
-        {
-            _resizeCts = new CancellationTokenSource();
-            int _lastWidth = Console.WindowWidth;
-            Init(Console.WindowWidth, initialHeight);
-            ThreadPool.QueueUserWorkItem(async _ =>
-            {
-                try
-                {
-                    while (!_resizeCts.Token.IsCancellationRequested)
-                    {
-                        int width = Console.WindowWidth;
-                        if (width != _lastWidth)
-                        {
-                            lock (_syncLock)
-                            {
-                                _lastWidth = width;
-                                if (resizeCanvas)
-                                    Resize(width, _height);
-                            }
-                            onResize?.Invoke(this, _syncLock, _lastWidth);
-                        }
-                        await Task.Delay(resizeIntervalms, _resizeCts.Token);
-                    }
-                }
-                catch (TaskCanceledException) when (_resizeCts.IsCancellationRequested) { }
-            });
-        }
-        else
-            Init(Console.WindowWidth, initialHeight);
-    }
+    internal TermCanvas() => Init();
 
     /// <summary>
     /// Redimensiona el canvas interno borrando todo el contenido anterior.
@@ -229,11 +111,8 @@ public class TermCanvas : ICanvas, IDisposable
     /// <param name="newWidth">Nuevo ancho.</param>
     /// <param name="newHeight">Nuevo alto.</param>
     /// <exception cref="ArgumentOutOfRangeException">Si el ancho o alto son menores o iguales a 0.</exception>
-    public void Resize(int newWidth, int newHeight)
+    private void Resize(int newWidth, int newHeight)
     {
-        if (newWidth <= 0) throw new ArgumentOutOfRangeException(nameof(newWidth), "El nuevo ancho debe ser mayor a 0.");
-        if (newHeight <= 0) throw new ArgumentOutOfRangeException(nameof(newHeight), "El nuevo alto debe ser mayor a 0.");
-
         lock (_syncLock)
         {
             if (_width == newWidth && _height == newHeight && _buffer != null) return;
@@ -255,27 +134,23 @@ public class TermCanvas : ICanvas, IDisposable
     /// </summary>
     /// <param name="inicialWidth">Ancho inicial.</param>
     /// <param name="inicialHeight">Alto inicial.</param>
-    private void Init(int inicialWidth, int inicialHeight)
+    private void Init()
     {
-        if (inicialWidth <= 0) throw new ArgumentOutOfRangeException(nameof(inicialWidth), "El ancho debe ser mayor a 0.");
-        if (inicialHeight <= 0) throw new ArgumentOutOfRangeException(nameof(inicialHeight), "El alto debe ser mayor a 0.");
-
         lock (_syncLock)
         {
-            if (_width == inicialWidth && _height == inicialHeight && _buffer != null) return;
+            int width = Console.WindowWidth, height = Console.WindowHeight;
 
-            _width = inicialWidth;
-            _height = inicialHeight;
-            _frontBuffer = new Cell[inicialWidth, inicialHeight];
-            _buffer = new Cell[inicialWidth, inicialHeight];
-            _dirty = new bool[inicialWidth, inicialHeight];
-            if (!_isInline)
-                _forceClearScreen = true;
+            _width = width;
+            _height = height;
+            _frontBuffer = new Cell[width, height];
+            _buffer = new Cell[width, height];
+            _dirty = new bool[width, height];
+            _forceClearScreen = true;
         }
     }
 
     /// <summary>
-    /// Actualiza el valor de una celda individual. 
+    /// Actualiza el valor de una celda individual.
     /// Compara contra el Front Buffer para saber si cambió respecto a la consola real.
     /// Si el carácter es un espacio y la celda ya estaba vacía ('\0' o ' '), no hace nada para evitar ensuciar la celda.
     /// </summary>
@@ -290,7 +165,7 @@ public class TermCanvas : ICanvas, IDisposable
 
         if ((c == SpaceRune ? front.Char != SpaceRune && front.Char != EmptyRune : front.Char != c) || front.ColorCode != colorCode || front.IsContinuation != isContinuation)
         {
-            ModifyCell(x, y, c, colorCode, isContinuation, dirty: forceDirty.HasValue ? forceDirty.Value : true);
+            ModifyCell(x, y, c, colorCode, isContinuation, dirty: forceDirty ?? true);
             _anyDirty = true;
 
             if (y < _minDirtyY) _minDirtyY = y;
@@ -346,7 +221,7 @@ public class TermCanvas : ICanvas, IDisposable
 
     /// <summary>
     /// Escribe texto en una posición específica con un color determinado.
-    /// Soporta secuencias ANSI (ej: \x1b[31m, <see cref="AnsiColor.Red"/>, <see cref="ThemeColors.Primary"/>) dentro del string, aplicando el color 
+    /// Soporta secuencias ANSI (ej: \x1b[31m, <see cref="AnsiColor.Red"/>, <see cref="ThemeColors.Primary"/>) dentro del string, aplicando el color
     /// a los caracteres subsiguientes sin romper el posicionamiento del cursor lógico.
     /// </summary>
     /// <param name="x">Columna base 0 donde empezar a escribir.</param>
@@ -491,7 +366,7 @@ public class TermCanvas : ICanvas, IDisposable
     }
 
     /// <summary>
-    /// Renderiza en la consola real. Recorre la matriz y SÓLO mueve el cursor 
+    /// Renderiza en la consola real. Recorre la matriz y SÓLO mueve el cursor
     /// y escribe donde haya bloques de caracteres que cambiaron (Dirty).
     /// Si <see cref="_forceClearScreen"/> está activo, manda un ANSI Clear limpiando la consola entera antes de renderizar.
     /// </summary>
@@ -509,117 +384,32 @@ public class TermCanvas : ICanvas, IDisposable
             {
                 sb.Append(ThemeColors.Reset);
                 _cursorColor = ThemeColors.Reset;
-                if (_isInline)
-                {
-                    // Subir al inicio del canvas y limpiar desde ahí hacia abajo.
-                    if (_lastInlineCursorY > 0)
-                        sb.Append($"\x1b[{_lastInlineCursorY}A");
-                    sb.Append('\r');
-                    sb.Append("\x1b[J");
-                    _inlineHeight = 0;
-                    _lastInlineCursorY = 0;
-                }
-                else
-                    sb.Append("\x1b[2J");
+                sb.Append("\x1b[2J");
                 _forceClearScreen = false;
             }
 
             int? cursorX = null;
             int? cursorY = null;
-            int inlineCursorX = 0;
 
             if (_anyDirty)
             {
                 int startY, endY;
 
-                if (_isInline)
-                {
-                    int firstDirty = _minDirtyY;
-                    int lastDirty = _maxDirtyY;
-                    int firstNew = _inlineHeight;
-                    int lastNew = _height - 1;
-
-                    int candidateStart = (firstDirty != int.MaxValue) ? Math.Min(firstDirty, firstNew) : firstNew;
-                    int candidateEnd = (lastDirty != int.MinValue) ? Math.Max(lastDirty, lastNew) : lastNew;
-                    if (candidateStart == int.MaxValue) candidateStart = 0;
-                    if (candidateEnd < 0) candidateEnd = 0;
-                    startY = candidateStart;
-                    endY = candidateEnd;
-                }
-                else
-                {
-                    startY = Math.Max(0, _minDirtyY);
-                    if (_pendingClearScreen.HasValue && _pendingClearScreen.Value.Y < startY)
-                        startY = _pendingClearScreen.Value.Y;
-                    endY = Math.Min(_height - 1, _maxDirtyY);
-                }
+                startY = Math.Max(0, _minDirtyY);
+                if (_pendingClearScreen.HasValue && _pendingClearScreen.Value.Y < startY)
+                    startY = _pendingClearScreen.Value.Y;
+                endY = Math.Min(_height - 1, _maxDirtyY);
 
                 int inlineCurrentY = _lastInlineCursorY;
 
                 for (int y = startY; y <= endY; y++)
                 {
-                    if (_isInline)
-                    {
-                        // Saltear filas sin cambios.
-                        bool rowDirty = false;
-                        if (y >= _minDirtyY && y <= _maxDirtyY)
-                        {
-                            for (int x = 0; x < _width; x++)
-                                if (_dirty[x, y]) { rowDirty = true; break; }
-                        }
-                        bool rowNew = y >= _inlineHeight;
-                        bool rowHasClear = _pendingClearLineX.ContainsKey(y) ||
-                            (_pendingClearScreen.HasValue && _pendingClearScreen.Value.Y == y);
-
-                        if (!rowDirty && !rowNew && !rowHasClear)
-                            continue;
-
-                        // Posicionarse en la fila y relativamente desde inlineCurrentY.
-                        if (y != inlineCurrentY)
-                        {
-                            if (rowNew)
-                            {
-                                if (inlineCurrentY < _inlineHeight - 1)
-                                {
-                                    int deltaToLastEmitted = _inlineHeight - 1 - inlineCurrentY;
-                                    if (deltaToLastEmitted > 0)
-                                        sb.Append($"\x1b[{deltaToLastEmitted}B");
-                                    inlineCurrentY = _inlineHeight - 1;
-                                }
-                                for (int i = inlineCurrentY + 1; i <= y; i++)
-                                    sb.Append("\r\n");
-                            }
-                            else
-                            {
-                                int deltaY = y - inlineCurrentY;
-                                if (deltaY > 0)
-                                    sb.Append($"\x1b[{deltaY}B");
-                                else if (deltaY < 0)
-                                    sb.Append($"\x1b[{-deltaY}A");
-                            }
-                        }
-                        sb.Append('\r');
-                        inlineCursorX = 0;
-                        inlineCurrentY = y;
-                    }
-
                     // --- INYECCIÓN DEL COMANDO \x1b[J ---
                     if (_pendingClearScreen.HasValue && _pendingClearScreen.Value.Y == y)
                     {
                         sb.Append(ThemeColors.Reset);
                         _cursorColor = ThemeColors.Reset;
-                        if (_isInline)
-                        {
-                            int targetX = _pendingClearScreen.Value.X;
-                            if (targetX > inlineCursorX)
-                                sb.Append($"\x1b[{targetX - inlineCursorX}C");
-                            else if (targetX < inlineCursorX)
-                                sb.Append($"\x1b[{inlineCursorX - targetX}D");
-                            sb.Append("\x1b[J");
-                            inlineCursorX = targetX;
-                        }
-                        else
-                            sb.Append($"\x1b[{y + 1};{_pendingClearScreen.Value.X + 1}H\x1b[J");
+                        sb.Append($"\x1b[{y + 1};{_pendingClearScreen.Value.X + 1}H\x1b[J");
                         _pendingClearScreen = null;
                     }
                     // --- INYECCIÓN DEL COMANDO \x1b[K (Si lo hubiera para esta línea) ---
@@ -627,19 +417,8 @@ public class TermCanvas : ICanvas, IDisposable
                     {
                         sb.Append(ThemeColors.Reset);
                         _cursorColor = ThemeColors.Reset;
-                        if (_isInline)
-                        {
-                            if (clearX > inlineCursorX)
-                                sb.Append($"\x1b[{clearX - inlineCursorX}C");
-                            else if (clearX < inlineCursorX)
-                                sb.Append($"\x1b[{inlineCursorX - clearX}D");
-                            sb.Append("\x1b[K");
-                            if (clearX > 0)
-                                sb.Append($"\x1b[{clearX}D");
-                            inlineCursorX = 0;
-                        }
-                        else
-                            sb.Append($"\x1b[{y + 1};{clearX + 1}H\x1b[K");
+
+                        sb.Append($"\x1b[{y + 1};{clearX + 1}H\x1b[K");
                         _pendingClearLineX.Remove(y);
                     }
 
@@ -658,26 +437,11 @@ public class TermCanvas : ICanvas, IDisposable
                             string cellColor = _buffer[x, y].ColorCode;
                             if (string.IsNullOrEmpty(cellColor)) cellColor = ThemeColors.Reset;
 
-                            if (_isInline)
+                            if (cursorX != x || cursorY != y)
                             {
-                                if (inlineCursorX != x)
-                                {
-                                    int delta = x - inlineCursorX;
-                                    if (delta > 0)
-                                        sb.Append($"\x1b[{delta}C");
-                                    else
-                                        sb.Append($"\x1b[{-delta}D");
-                                    inlineCursorX = x;
-                                }
-                            }
-                            else
-                            {
-                                if (cursorX != x || cursorY != y)
-                                {
-                                    sb.Append($"\x1b[{y + 1};{x + 1}H");
-                                    cursorX = x;
-                                    cursorY = y;
-                                }
+                                sb.Append($"\x1b[{y + 1};{x + 1}H");
+                                cursorX = x;
+                                cursorY = y;
                             }
                             if (cellColor != _cursorColor)
                             {
@@ -693,16 +457,14 @@ public class TermCanvas : ICanvas, IDisposable
                             {
                                 SetFront(x + 1, y, _buffer[x + 1, y].Char, _buffer[x + 1, y].ColorCode, isContinuation: true);
                                 _dirty[x + 1, y] = false;
-                                if (_isInline) inlineCursorX += 2; else cursorX += 2;
+                                cursorX += 2;
                             }
                             else
-                            {
-                                if (_isInline) inlineCursorX++; else cursorX++;
-                            }
+                                cursorX++;
 
                             _dirty[x, y] = false;
                         }
-                        else if (!_isInline)
+                        else
                             cursorX = null;
                     }
                 }
@@ -710,37 +472,11 @@ public class TermCanvas : ICanvas, IDisposable
                 _anyDirty = false;
                 _minDirtyY = int.MaxValue;
                 _maxDirtyY = int.MinValue;
-
-                if (_isInline)
-                {
-                    int renderHeight = Math.Max(_inlineHeight, _height);
-                    if (renderHeight < 1) renderHeight = 1;
-                    _inlineHeight = renderHeight;
-                    _lastInlineCursorY = inlineCurrentY;
-                }
             }
 
             // --- Lógica de Cursor Real ---
-            if (_isInline)
-            {
-                if (CursorVisible && CursorPos.HasValue)
-                {
-                    int deltaY = CursorPos.Value.Y - _lastInlineCursorY;
-                    if (deltaY < 0)
-                        sb.Append($"\x1b[{-deltaY}A");
-                    else if (deltaY > 0)
-                        sb.Append($"\x1b[{deltaY}B");
-
-                    sb.Append('\r');
-                    if (CursorPos.Value.X > 0)
-                        sb.Append($"\x1b[{CursorPos.Value.X}C");
-
-                    _lastInlineCursorY = CursorPos.Value.Y;
-                }
-            }
-            else
-                if (CursorVisible && CursorPos.HasValue && (cursorX != CursorPos.Value.X || cursorY != CursorPos.Value.Y))
-                    sb.Append($"\x1b[{CursorPos.Value.Y + 1};{CursorPos.Value.X + 1}H");
+            if (CursorVisible && CursorPos.HasValue && (cursorX != CursorPos.Value.X || cursorY != CursorPos.Value.Y))
+                sb.Append($"\x1b[{CursorPos.Value.Y + 1};{CursorPos.Value.X + 1}H");
 
             _lastCursorPos = CursorPos;
 
@@ -749,6 +485,8 @@ public class TermCanvas : ICanvas, IDisposable
 
             _lastCursorVisible = CursorVisible;
             output = sb.Length > 0 ? sb.ToString() : null;
+
+            Resize(Console.WindowWidth, Console.WindowHeight);
         }
         if (output != null)
             Console.Write(output);
@@ -885,16 +623,4 @@ public class TermCanvas : ICanvas, IDisposable
     /// <returns>El canvas virtual creado.</returns>
     public VirtualCanvas CreateSubCanvas(int x1, int y1, int x2, int y2)
         => new(this, x1, y1, x2, y2);
-
-    /// <summary>
-    /// Libera los recursos usados por el canvas, deteniendo el monitor de resize si está activo.
-    /// </summary>
-    public void Dispose()
-    {
-        if (_automaticResize)
-        {
-            _resizeCts.Cancel();
-            _resizeCts.Dispose();
-        }
-    }
 }

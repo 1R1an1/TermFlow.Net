@@ -10,6 +10,12 @@ namespace TermFlow.Core;
 /// </summary>
 public interface ICanvas
 {
+    /// <summary>Obtiene la posicion X del canvas.</summary>
+    public int X { get; }
+
+    /// <summary>Obtiene la posicion Y del canvas.</summary>
+    public int Y { get; }
+
     /// <summary>Obtiene el ancho de la superficie, en celdas.</summary>
     public int Width { get; }
 
@@ -84,25 +90,6 @@ public interface ICanvas
     /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="y"/> está fuera del rango de la superficie.</exception>
     public void ClearLine(int y);
 
-    /// <summary>
-    /// Redimensiona la superficie, borrando el contenido anterior.
-    /// </summary>
-    /// <param name="newWidth">Nuevo ancho, en celdas.</param>
-    /// <param name="newHeight">Nuevo alto, en celdas.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Si el ancho o el alto son menores o iguales a 0.</exception>
-    public void Resize(int newWidth, int newHeight);
-
     /// <summary>Limpia toda la superficie.</summary>
     public void Clear();
-
-    /// <summary>
-    /// Crea un canvas virtual dentro de esta superficie, desde (x1, y1) hasta (x2, y2).
-    /// </summary>
-    /// <param name="x1">Columna inicial base 0.</param>
-    /// <param name="y1">Fila inicial base 0.</param>
-    /// <param name="x2">Columna final base 0 (inclusive).</param>
-    /// <param name="y2">Fila final base 0 (inclusive).</param>
-    /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es negativa.</exception>
-    /// <returns>El canvas virtual creado.</returns>
-    //public VirtualCanvas CreateSubCanvas(int x1, int y1, int x2, int y2);
 }
