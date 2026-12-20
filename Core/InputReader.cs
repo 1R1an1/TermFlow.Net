@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (c) 2026 1R1an1 */
 using System;
+using System.Diagnostics;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace TermFlow.Core;
 
@@ -44,11 +46,19 @@ public static class InputReader
     /// clicks fantasma para no propagar un Escape residual.
     /// </summary>
     /// <returns>Evento de consola decodificado.</returns>
-    public static ConsoleInputEvent ReadInput()
+    public static ConsoleInputEvent ReadInput(int timeout)
     {
-        if (!Console.KeyAvailable)
+
+        if (timeout != Timeout.Infinite)
         {
-            return new ConsoleInputEvent { Type = InputEventType.None };
+            var sw = Stopwatch.StartNew();
+            while (!Console.KeyAvailable)
+            {
+                if (sw.ElapsedMilliseconds > timeout)
+                    return new ConsoleInputEvent { Type = InputEventType.None };
+
+                Thread.Sleep(10);
+            }
         }
 
         // Capturamos el caracter inicial sin imprimirlo
@@ -60,34 +70,7 @@ public static class InputReader
             // Damos un margen mínimo de 2ms para que terminen de entrar los bytes de la secuencia
             Thread.Sleep(2);
             if (Console.KeyAvailable)
-            {
-                StringBuilder sb = new StringBuilder();
-                while (Console.KeyAvailable)
-                {
-                    sb.Append(Console.ReadKey(intercept: true).KeyChar);
-                }
-
-                string sequence = sb.ToString();
-
-                // Formato SGR para la rueda del mouse:
-                // "[<64;..." -> Scroll Arriba
-                // "[<65;..." -> Scroll Abajo
-                if (sequence.StartsWith("[<64;"))
-                {
-                    return new ConsoleInputEvent { Type = InputEventType.ScrollUp };
-                }
-                if (sequence.StartsWith("[<65;"))
-                {
-                    return new ConsoleInputEvent { Type = InputEventType.ScrollDown };
-                }
-
-                // FIX: Si es cualquier otra interacción de mouse (click, soltar click, arrastrar), 
-                // la descartamos explícitamente para que no filtre un "Escape" fantasma.
-                if (sequence.StartsWith("[<"))
-                {
-                    return new ConsoleInputEvent { Type = InputEventType.None };
-                }
-            }
+                return ProcessScroll();
         }
 
         // Si no fue una secuencia compleja, devolvemos la tecla común (flechas, letras, etc.)
@@ -96,5 +79,72 @@ public static class InputReader
             Type = InputEventType.Key,
             KeyInfo = firstKey
         };
+    }
+
+    /// <summary>
+    /// Lee un evento de entrada sin bloquear. Si no hay teclas disponibles devuelve un evento
+    /// de tipo <see cref="InputEventType.None"/>. Decodifica secuencias SGR del mouse y filtra
+    /// clicks fantasma para no propagar un Escape residual.
+    /// </summary>
+    /// <returns>Evento de consola decodificado.</returns>
+    public static async Task<ConsoleInputEvent> ReadInputAsync(int timeout, CancellationToken token = default)
+    {
+        var sw = Stopwatch.StartNew();
+        if (timeout == Timeout.Infinite)
+        {
+            while (!Console.KeyAvailable)
+                await Task.Delay(10);
+        }
+        else
+        {
+            while (!Console.KeyAvailable)
+            {
+                if (sw.ElapsedMilliseconds > timeout)
+                    return new ConsoleInputEvent { Type = InputEventType.None };
+
+                await Task.Delay(10);
+            }
+        }
+
+        ConsoleKeyInfo firstKey = Console.ReadKey(intercept: true);
+
+        if (firstKey.KeyChar == '\x1b')
+        {
+            await Task.Delay(2);
+            if (Console.KeyAvailable)
+                return ProcessScroll();
+        }
+
+        return new ConsoleInputEvent
+        {
+            Type = InputEventType.Key,
+            KeyInfo = firstKey
+        };
+    }
+
+
+    private static ConsoleInputEvent ProcessScroll()
+    {
+        StringBuilder sb = new();
+        while (Console.KeyAvailable)
+        {
+            sb.Append(Console.ReadKey(intercept: true).KeyChar);
+        }
+
+        string sequence = sb.ToString();
+
+        // Formato SGR para la rueda del mouse:
+        // "[<64;..." -> Scroll Arriba
+        // "[<65;..." -> Scroll Abajo
+        if (sequence.StartsWith("[<64;"))
+        {
+            return new ConsoleInputEvent { Type = InputEventType.ScrollUp };
+        }
+        if (sequence.StartsWith("[<65;"))
+        {
+            return new ConsoleInputEvent { Type = InputEventType.ScrollDown };
+        }
+
+        return new ConsoleInputEvent { Type = InputEventType.None };
     }
 }

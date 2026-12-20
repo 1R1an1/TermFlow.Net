@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (c) 2026 1R1an1 */
+using TermFlow.Dev;
+
 namespace TermFlow.Core;
 
 /// <summary>
@@ -92,4 +94,17 @@ public interface ICanvas
 
     /// <summary>Limpia toda la superficie.</summary>
     public void Clear();
+
+
+
+    /// <summary>
+    /// Crea un canvas virtual dentro de esta superficie, desde (x1, y1) hasta (x2, y2).
+    /// </summary>
+    /// <param name="x1">Columna inicial base 0.</param>
+    /// <param name="y1">Fila inicial base 0.</param>
+    /// <param name="x2">Columna final base 0 (inclusive).</param>
+    /// <param name="y2">Fila final base 0 (inclusive).</param>
+    /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es negativa.</exception>
+    /// <returns>El canvas virtual creado.</returns>
+    public VirtualCanvas CreateSubCanvas(int x1, int y1, int x2, int y2);
 }
