@@ -3,7 +3,8 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
-using TermFlow.Dev;
+using System.Threading;
+using System.Threading.Tasks;
 using TermFlow.Terminal;
 
 namespace TermFlow.Core;
@@ -45,7 +46,8 @@ public static class Engine
     private const int STD_OUTPUT_HANDLE = -11;
     private const uint ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004;
 
-    private static bool initilized = false;
+    private static bool isInitilized = false;
+    private static bool isRunning = false;
 
     /// <summary>
     /// Inicializa encoding UTF-8, activa secuencias ANSI en Windows y registra hooks
@@ -83,17 +85,37 @@ public static class Engine
             AlternateBuffer(false);
             CaptureMouse(false);
         };
-        initilized = true;
+        isInitilized = true;
     }
 
     public static void Run(Action<DefaultTerminal> action)
     {
-        if (!initilized)
+        if (Interlocked.Exchange(ref isRunning, true))
+            throw new InvalidOperationException("No puedes ejecutar Run/RunAsync mientras ya hay uno corriendo");
+
+        if (!isInitilized)
             Setup();
 
+        isRunning = true;
         var term = new DefaultTerminal();
         action(term);
         term.Dispose();
+        Interlocked.Exchange(ref isRunning, false);
+    }
+
+    public static async Task RunAsync(Func<DefaultTerminal, Task> func)
+    {
+        if (isRunning)
+            throw new InvalidOperationException("No puedes ejecutar Run/RunAsync mientras ya hay uno corriendo");
+
+        if (!isInitilized)
+            Setup();
+
+        isRunning = true;
+        var term = new DefaultTerminal();
+        await func(term);
+        term.Dispose();
+        isRunning = false;
     }
 
     /// <summary>
