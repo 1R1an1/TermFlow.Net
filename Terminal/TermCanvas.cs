@@ -46,6 +46,8 @@ public class TermCanvas : ICanvas
     private Cell[,] _buffer;       // Back  Buffer: lo que queremos dibujar
     private Cell[,] _frontBuffer;  // Front Buffer: lo que la terminal realmente tiene ahora
     private bool[,] _dirty;
+    private bool[,] _touched;
+    private readonly List<(int X, int Y)> _touchedCells = [];
 
     private static readonly Rune SpaceRune = new(' ');
     private static readonly Rune EmptyRune = new('\0');
@@ -112,6 +114,8 @@ public class TermCanvas : ICanvas
             _frontBuffer = new Cell[newWidth, newHeight];
             _buffer = new Cell[newWidth, newHeight];
             _dirty = new bool[newWidth, newHeight];
+            _touched = new bool[newWidth, newHeight];
+            _touchedCells.Clear();
             _forceClearScreen = true;
             _anyDirty = false;
             _minDirtyY = int.MaxValue;
@@ -132,6 +136,7 @@ public class TermCanvas : ICanvas
 
             _width = (ushort)width;
             _height = (ushort)height;
+            _touched = new bool[width, height];
             _frontBuffer = new Cell[width, height];
             _buffer = new Cell[width, height];
             _dirty = new bool[width, height];
@@ -152,6 +157,9 @@ public class TermCanvas : ICanvas
     private void SetCell(int x, int y, Rune c, string colorCode, bool isContinuation = false, bool? forceDirty = null)
     {
         Cell front = _frontBuffer[x, y];
+
+        _touched[x, y] = true;
+        _touchedCells.Add((x, y));
 
         if ((c == SpaceRune ? front.Char != SpaceRune && front.Char != EmptyRune : front.Char != c) || front.ColorCode != colorCode || front.IsContinuation != isContinuation)
         {
@@ -201,8 +209,10 @@ public class TermCanvas : ICanvas
             Array.Clear(_frontBuffer);
             Array.Clear(_buffer);
             Array.Clear(_dirty);
+            Array.Clear(_touched);
 
             _anyDirty = false;
+            _touchedCells.Clear();
             _forceClearScreen = true;
             _minDirtyY = int.MaxValue;
             _maxDirtyY = int.MinValue;
@@ -478,6 +488,23 @@ public class TermCanvas : ICanvas
         }
         if (output != null)
             Console.Write(output);
+
+        foreach (var (tx, ty) in _touchedCells)
+        {
+            ref var cell = ref _buffer[tx, ty];
+            if ((cell.Char != EmptyRune && cell.Char != SpaceRune) || cell.ColorCode != null)
+            {
+                cell.Char = SpaceRune;
+                cell.ColorCode = null;
+                cell.IsContinuation = false;
+                _dirty[tx, ty] = true;
+                _anyDirty = true;
+                if (ty < _minDirtyY) _minDirtyY = ty;
+                if (ty > _maxDirtyY) _maxDirtyY = ty;
+            }
+            _touched[tx, ty] = false;
+        }
+        _touchedCells.Clear();
     }
 
     /// <summary>
