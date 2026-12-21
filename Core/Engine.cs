@@ -46,7 +46,7 @@ public static class Engine
     private const int STD_OUTPUT_HANDLE = -11;
     private const uint ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004;
 
-    private static bool isInitilized = false;
+    private static bool isInitialized = false;
     private static bool isRunning = false;
 
     /// <summary>
@@ -85,7 +85,7 @@ public static class Engine
             AlternateBuffer(false);
             CaptureMouse(false);
         };
-        isInitilized = true;
+        isInitialized = true;
     }
 
     public static void Run(Action<DefaultTerminal> action)
@@ -93,29 +93,33 @@ public static class Engine
         if (Interlocked.Exchange(ref isRunning, true))
             throw new InvalidOperationException("No puedes ejecutar Run/RunAsync mientras ya hay uno corriendo");
 
-        if (!isInitilized)
+        if (!isInitialized)
             Setup();
 
-        isRunning = true;
         var term = new DefaultTerminal();
-        action(term);
-        term.Dispose();
-        Interlocked.Exchange(ref isRunning, false);
+        try { action(term); }
+        finally
+        {
+            term.Dispose();
+            Interlocked.Exchange(ref isRunning, false);
+        }
     }
 
     public static async Task RunAsync(Func<DefaultTerminal, Task> func)
     {
-        if (isRunning)
+        if (Interlocked.Exchange(ref isRunning, true))
             throw new InvalidOperationException("No puedes ejecutar Run/RunAsync mientras ya hay uno corriendo");
 
-        if (!isInitilized)
+        if (!isInitialized)
             Setup();
 
-        isRunning = true;
         var term = new DefaultTerminal();
-        await func(term);
-        term.Dispose();
-        isRunning = false;
+        try { await func(term); }
+        finally
+        {
+            term.Dispose();
+            Interlocked.Exchange(ref isRunning, false);
+        }
     }
 
     /// <summary>
@@ -125,5 +129,5 @@ public static class Engine
     /// <param name="active"><c>true</c> para activar, <c>false</c> para restaurar el buffer principal.</param>
     public static void AlternateBuffer(bool active) => Console.Write(active ? "\x1b[?1049h\x1b[2J" : "\x1b[?1049l");
 
-    public static void CaptureMouse(bool enable) => Console.Write(enable ? "\x1b[?1006h\x1b[?1006h" : "\x1b[?1006l\x1b[?1006l");
+    public static void CaptureMouse(bool enable) => Console.Write(enable ? "\x1b[?1000h\x1b[?1006h" : "\x1b[?1000l\x1b[?1006l");
 }

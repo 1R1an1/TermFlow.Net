@@ -93,7 +93,7 @@ public static class InputReader
         if (timeout == Timeout.Infinite)
         {
             while (!Console.KeyAvailable)
-                await Task.Delay(10);
+                await Task.Delay(10, token);
         }
         else
         {
@@ -102,7 +102,7 @@ public static class InputReader
                 if (sw.ElapsedMilliseconds > timeout)
                     return new ConsoleInputEvent { Type = InputEventType.None };
 
-                await Task.Delay(10);
+                await Task.Delay(10, token);
             }
         }
 

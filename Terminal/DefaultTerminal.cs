@@ -19,9 +19,12 @@ public class DefaultTerminal
         if (Interlocked.Exchange(ref isDrawing, true))
             throw new InvalidOperationException("No puedes llamar a Draw/DrawAsync mientras ya hay uno en ejecucion");
 
-        drawAction(_term);
-        _term.Flush();
-        Interlocked.Exchange(ref isDrawing, false);
+        try { drawAction(_term); }
+        finally
+        {
+            _term.Flush();
+            Interlocked.Exchange(ref isDrawing, false);
+        }
     }
 
     public void Draw()
@@ -41,9 +44,12 @@ public class DefaultTerminal
         if (Interlocked.Exchange(ref isDrawing, true))
             throw new InvalidOperationException("No puedes llamar a Draw/DrawAsync mientras ya hay uno en ejecucion");
 
-        await drawAsyncFunc(_term);
-        _term.Flush();
-        Interlocked.Exchange(ref isDrawing, false);
+        try { await drawAsyncFunc(_term); }
+        finally
+        {
+            _term.Flush();
+            Interlocked.Exchange(ref isDrawing, false);
+        }
     }
 
     public async Task DrawAsync()
