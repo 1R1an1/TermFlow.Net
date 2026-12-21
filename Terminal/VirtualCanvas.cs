@@ -193,4 +193,20 @@ public sealed class VirtualCanvas : ICanvas
             throw new ArgumentOutOfRangeException("Las coordenadas (x, y) están fuera del sub-canvas.");
         ClearArea(x, y, Area.Width - 1, Area.Height - 1);
     }
+
+    public void RenderWidget(IWidget widget, Rect area)
+    {
+        if (area == Area)
+            widget.Render(this, Area);
+        else
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(area.X, Area.Width);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(area.Y, Area.Height);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(area.X2, Area.Width);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(area.Y2, Area.Height);
+
+            var c = CreateSubCanvas(area.X, area.Y, area.X2, area.Y2);
+            widget.Render(c, c.Area);
+        }
+    }
 }

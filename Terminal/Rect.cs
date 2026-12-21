@@ -19,6 +19,6 @@ public record struct Rect
     /// <summary>Obtiene el alto desde Y.</summary>
     public ushort Height { get; set; }
 
-    internal ushort X2 { readonly get => (ushort)(X + Width - 1); set { ArgumentOutOfRangeException.ThrowIfLessThan(value, X, nameof(value)); Width = (ushort)(value - X + 1); } }
-    internal ushort Y2 { readonly get => (ushort)(Y + Height - 1); set { ArgumentOutOfRangeException.ThrowIfLessThan(value, Y, nameof(value)); Height = (ushort)(value - Y + 1); } }
+    public ushort X2 { readonly get => (ushort)(X + Width - 1); set { ArgumentOutOfRangeException.ThrowIfLessThan(value, X, nameof(value)); Width = (ushort)(value - X + 1); } }
+    public ushort Y2 { readonly get => (ushort)(Y + Height - 1); set { ArgumentOutOfRangeException.ThrowIfLessThan(value, Y, nameof(value)); Height = (ushort)(value - Y + 1); } }
 }

@@ -623,6 +623,22 @@ public class TermCanvas : ICanvas
         }
     }
 
+    public void RenderWidget(IWidget widget, Rect area)
+    {
+        if (area == Area)
+            widget.Render(this, Area);
+        else
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(area.X, Width);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(area.Y, Height);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(area.X2, Width);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(area.Y2, Height);
+
+            var c = CreateSubCanvas(area.X, area.Y, (ushort)(area.X + area.Width - 1), (ushort)(area.Y + area.Height - 1));
+            widget.Render(c, c.Area);
+        }
+    }
+
 
     /// <summary>
     /// Crea un <see cref="VirtualCanvas"/> dentro de este canvas, desde (x1, y1) hasta (x2, y2),
