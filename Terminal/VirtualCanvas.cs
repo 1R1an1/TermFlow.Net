@@ -13,44 +13,34 @@ namespace TermFlow.Terminal;
 public sealed class VirtualCanvas : ICanvas
 {
     /// <summary>Canvas padre sobre el que se dibuja todo el contenido.</summary>
-    private readonly TermCanvas _parent;
+    private readonly ICanvas _parent;
 
     public Rect Area { get; }
 
     /// <summary>
-    /// Inicializa el canvas virtual sobre el rectángulo indicado, en coordenadas absolutas del
-    /// padre (ambas esquinas inclusivas).
+    /// Inicializa el canvas virtual sobre el rectángulo indicado.
     /// </summary>
     /// <param name="parent">Canvas padre sobre el que se dibuja.</param>
-    /// <param name="x1">Columna absoluta base 0 donde empieza.</param>
-    /// <param name="y1">Fila absoluta base 0 donde empieza.</param>
-    /// <param name="x2">Columna absoluta base 0 donde termina (inclusive).</param>
-    /// <param name="y2">Fila absoluta base 0 donde termina (inclusive).</param>
-    /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es negativa o el
-    /// rectángulo se sale del canvas padre.</exception>
-    internal VirtualCanvas(TermCanvas parent, ushort x1, ushort y1, ushort x2, ushort y2)
+    /// <param name="area">Area del canvas, basado en el padre.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Si el rectángulo se sale del canvas padre o es 0.</exception>
+    internal VirtualCanvas(ICanvas parent, Rect area)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(x1);
-        ArgumentOutOfRangeException.ThrowIfNegative(y1);
-        ArgumentOutOfRangeException.ThrowIfNegative(x2);
-        ArgumentOutOfRangeException.ThrowIfNegative(y2);
-
-        if (x1 > x2) (x1, x2) = (x2, x1);
-        if (y1 > y2) (y1, y2) = (y2, y1);
+        ArgumentNullException.ThrowIfNull(parent, nameof(parent));
+        ArgumentOutOfRangeException.ThrowIfZero(area.Width, nameof(area.Width));
+        ArgumentOutOfRangeException.ThrowIfZero(area.Height, nameof(area.Height));
 
         // El rectángulo tiene que entrar en el padre
-        if (y2 >= parent.Height)
-            throw new ArgumentOutOfRangeException(nameof(y2), "El rectángulo se sale del canvas padre.");
-        if (x2 >= parent.Width)
-            throw new ArgumentOutOfRangeException(nameof(x2), "El rectángulo se sale del canvas padre.");
+        if (area.Y2 >= parent.Area.Height)
+            throw new ArgumentOutOfRangeException(nameof(area.Y2), "El rectángulo se sale del canvas padre.");
+        if (area.X2 >= parent.Area.Width)
+            throw new ArgumentOutOfRangeException(nameof(area.X2), "El rectángulo se sale del canvas padre.");
 
         _parent = parent;
-        Area = new() { Height = (ushort)(y2 - y1 + 1), Width = (ushort)(x2 - x1 + 1), X = x1, Y = y1 };
+        Area = area;
     }
 
     /// <summary>
-    /// Crea un canvas virtual dentro de este, en coordenadas locales. Se ancla al
-    /// <see cref="TermCanvas"/> raíz y su rectángulo se intersecta con el de este.
+    /// Crea un canvas virtual dentro de este, en coordenadas locales.
     /// </summary>
     /// <param name="x1">Columna local base 0 donde empieza.</param>
     /// <param name="y1">Fila local base 0 donde empieza.</param>
@@ -58,29 +48,23 @@ public sealed class VirtualCanvas : ICanvas
     /// <param name="y2">Fila local base 0 donde termina (inclusive).</param>
     /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es negativa o el
     /// rectángulo se sale de este canvas.</exception>
-    /// <returns>El canvas virtual creado, anclado al canvas raíz.</returns>
+    /// <returns>El canvas virtual creado.</returns>
     public VirtualCanvas CreateSubCanvas(ushort x1, ushort y1, ushort x2, ushort y2)
     {
-        if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0)
-            throw new ArgumentOutOfRangeException("Las coordenadas no pueden ser negativas.");
-
         if (x1 > x2) (x1, x2) = (x2, x1);
         if (y1 > y2) (y1, y2) = (y2, y1);
 
-        // El rectángulo tiene que entrar en este canvas
-        if (x2 >= Area.Width || y2 >= Area.Height)
-            throw new ArgumentOutOfRangeException("El rectángulo se sale de este canvas.");
-
-
-        // Intersectamos el borde lejano con este sub-canvas (el cercano ya es >= 0 validado)
-        ushort nx2 = (ushort)Math.Min(Area.X + x2, Area.X + Area.Width - 1);
-        ushort ny2 = (ushort)Math.Min(Area.Y + y2, Area.Y + Area.Height - 1);
-
-        if (nx2 < Area.X + x1 || ny2 < Area.Y + y1)
-            throw new ArgumentOutOfRangeException("El rectángulo queda fuera de este sub-canvas.");
-
-        return new VirtualCanvas(_parent, (ushort)(Area.X + x1), (ushort)(Area.Y + y1), nx2, ny2);
+        return new(this, new() { X = x1, Y = y1, Y2 = y2, X2 = x2 });
     }
+
+    /// <summary>
+    /// Crea un canvas virtual dentro de este, en coordenadas locales.
+    /// </summary>
+    /// <param name="area">Area del canvas, basado las cordenadas locales.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Si el rectángulo se sale del canvas padre o es 0.</exception>
+    /// <returns>El canvas virtual creado.</returns>
+    public VirtualCanvas CreateSubCanvas(Rect area)
+        => new(this, area);
 
     /// <summary>
     /// Escribe texto de forma horizontal en una posición del canvas virtual.
@@ -122,6 +106,9 @@ public sealed class VirtualCanvas : ICanvas
 
         _parent.WriteClipped(Area.X + x, Area.Y + y, text, color, true, Area.Y + Area.Height - 1);
     }
+
+    void ICanvas.WriteClipped(int x, int y, string text, AnsiColor color, bool isVertical, int clip)
+        => _parent.WriteClipped(Area.X + x, Area.Y + y, text, color, isVertical, (isVertical ? Area.Y : Area.X) + clip);
 
     /// <summary>Limpia todo el sub-canvas.</summary>
     public void Clear()

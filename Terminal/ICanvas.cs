@@ -45,6 +45,8 @@ public interface ICanvas
     /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="x"/> está fuera del rango de la superficie o si <paramref name="y"/> es negativo.</exception>
     public void WriteVertical(int x, int y, string text, AnsiColor color = null);
 
+    internal void WriteClipped(int x, int y, string text, AnsiColor color, bool isVertical, int clip);
+
     /// <summary>
     /// Limpia un área rectangular desde (x1, y1) hasta (x2, y2) poniendo espacios y color <c>null</c>.
     /// Las coordenadas invertidas se ordenan y el área se recorta a los bordes de la superficie.
@@ -89,7 +91,13 @@ public interface ICanvas
     public void Clear();
 
     /// <summary>
-    /// Crea un canvas virtual dentro de esta superficie, desde (x1, y1) hasta (x2, y2).
+    /// Renderiza un widget en el canvas
+    /// </summary>
+    /// <param name="widget">Widget a renderizar.</param>
+    public void RenderWidget(IWidget widget, Rect area);
+
+    /// <summary>
+    /// Crea un canvas virtual, desde (x1, y1) hasta (x2, y2).
     /// </summary>
     /// <param name="x1">Columna inicial base 0.</param>
     /// <param name="y1">Fila inicial base 0.</param>
@@ -98,4 +106,12 @@ public interface ICanvas
     /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es negativa.</exception>
     /// <returns>El canvas virtual creado.</returns>
     public VirtualCanvas CreateSubCanvas(ushort x1, ushort y1, ushort x2, ushort y2);
+
+    /// <summary>
+    /// Crea un canvas virtual.
+    /// </summary>
+    /// <param name="area">Area en el cual crear el canvas virtual.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es invalida.</exception>
+    /// <returns>El canvas virtual creado.</returns>
+    public VirtualCanvas CreateSubCanvas(Rect area);
 }

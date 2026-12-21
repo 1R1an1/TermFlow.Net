@@ -314,7 +314,7 @@ public class TermCanvas : ICanvas
     /// en <paramref name="clip"/> (celda inclusive) sobre el eje que avanza, en coordenadas absolutas.
     /// Lo usa <see cref="VirtualCanvas"/> para escribir dentro de su área.
     /// </summary>
-    internal void WriteClipped(int x, int y, string text, AnsiColor color, bool isVertical, int clip)
+    void ICanvas.WriteClipped(int x, int y, string text, AnsiColor color, bool isVertical, int clip)
     {
         // La coordenada fija afuera del canvas = el padre se achicó y el sub quedó
         // afuera: no-op silencioso en vez de excepción a mitad del render
@@ -599,16 +599,28 @@ public class TermCanvas : ICanvas
 
     /// <summary>
     /// Crea un <see cref="VirtualCanvas"/> dentro de este canvas, desde (x1, y1) hasta (x2, y2),
-    /// ambos inclusivos. El canvas virtual dibuja sobre ese rectángulo de este canvas:
-    /// no tiene buffers propios ni Flush propio.
+    /// ambos inclusivos.
     /// </summary>
     /// <param name="x1">Columna base 0 donde empieza.</param>
     /// <param name="y1">Fila base 0 donde empieza.</param>
     /// <param name="x2">Columna base 0 donde termina (inclusive).</param>
     /// <param name="y2">Fila base 0 donde termina (inclusive).</param>
-    /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es negativa o el
-    /// rectángulo se sale del canvas.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Si el rectángulo se sale del canvas padre o es 0.</exception>
     /// <returns>El canvas virtual creado.</returns>
     public VirtualCanvas CreateSubCanvas(ushort x1, ushort y1, ushort x2, ushort y2)
-        => new(this, x1, y1, x2, y2);
+    {
+        if (x1 > x2) (x1, x2) = (x2, x1);
+        if (y1 > y2) (y1, y2) = (y2, y1);
+
+        return new(this, new() { X = x1, Y = y1, Y2 = y2, X2 = x2 });
+    }
+
+    /// <summary>
+    /// Crea un <see cref="VirtualCanvas"/> dentro de este canvas, desde (area.X, area.Y) con tamaño (area.Width, area.Height).
+    /// </summary>
+    /// <param name="area">Area del nuevo canvas virtual.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Si el rectángulo se sale del canvas padre o es 0.</exception>
+    /// <returns>El canvas virtual creado.</returns>
+    public VirtualCanvas CreateSubCanvas(Rect area)
+        => new(this, area);
 }
