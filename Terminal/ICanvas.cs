@@ -48,15 +48,11 @@ public interface ICanvas
     internal void WriteClipped(int x, int y, string text, AnsiColor color, bool isVertical, int clip);
 
     /// <summary>
-    /// Limpia un área rectangular desde (x1, y1) hasta (x2, y2) poniendo espacios y color <c>null</c>.
-    /// Las coordenadas invertidas se ordenan y el área se recorta a los bordes de la superficie.
+    /// Limpia un área rectangular en el canvas.
     /// </summary>
-    /// <param name="x1">Columna inicial base 0.</param>
-    /// <param name="y1">Fila inicial base 0.</param>
-    /// <param name="x2">Columna final base 0.</param>
-    /// <param name="y2">Fila final base 0.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es negativa.</exception>
-    public void ClearArea(int x1, int y1, int x2, int y2);
+    /// <param name="area">Area a limpiar </param>
+    /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada se sale del canvas.</exception>
+    public void ClearArea(Rect area);
 
     /// <summary>
     /// Limpia una línea desde una posición X hasta un largo determinado o el final de la línea.
@@ -70,7 +66,7 @@ public interface ICanvas
     /// Si es menor que 0, limpia hasta el final de la línea dejando sin tocar los últimos <c>-length</c> caracteres.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="x"/> o <paramref name="y"/> están fuera de la superficie.</exception>
-    public void ClearLineFrom(int x, int y, int length = 0);
+    public void ClearLineFrom(ushort x, ushort y, ushort length = 0);
 
     /// <summary>
     /// Limpia desde una posición (x, y) hasta el final de la superficie (equivalente por superficie a \x1b[J).
@@ -78,14 +74,14 @@ public interface ICanvas
     /// <param name="x">Columna base 0.</param>
     /// <param name="y">Fila base 0.</param>
     /// <exception cref="ArgumentOutOfRangeException">Si las coordenadas (x, y) están fuera de la superficie.</exception>
-    public void ClearFromPoint(int x, int y);
+    public void ClearFromPoint(ushort x, ushort y);
 
     /// <summary>
     /// Limpia una fila completa de la superficie poniendo espacios y color <c>null</c>.
     /// </summary>
     /// <param name="y">Fila base 0 a limpiar.</param>
     /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="y"/> está fuera del rango de la superficie.</exception>
-    public void ClearLine(int y);
+    public void ClearLine(ushort y);
 
     /// <summary>Limpia toda la superficie.</summary>
     public void Clear();

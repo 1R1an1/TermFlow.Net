@@ -112,7 +112,7 @@ public static class CanvasExt
         int visualLength = text.GetRealWidth();
 
         // 2. Limpiamos la linea restante
-        try { canvas.ClearLineFrom(x + visualLength, y, length); } catch (ArgumentOutOfRangeException) { }
+        try { canvas.ClearLineFrom((ushort)(x + visualLength), (ushort)y, (ushort)length); } catch (ArgumentOutOfRangeException) { }
     }
 
     /// <summary>
@@ -173,7 +173,7 @@ public static class CanvasExt
         for (int i = drawCount; i < maxItems; i++)
         {
             int currentY = bottomToTop ? (y - i) : (y + i);
-            canvas.ClearLine(currentY);
+            canvas.ClearLine((ushort)currentY);
         }
     }
 }

@@ -8,6 +8,7 @@ namespace TermFlow.Terminal;
 public class DefaultTerminal
 {
     private readonly TermCanvas _term = new();
+    private readonly TermRender _render = new();
     private bool isDrawing = false;
 
     internal DefaultTerminal() => Engine.AlternateBuffer(true);
@@ -26,7 +27,7 @@ public class DefaultTerminal
         if (isErr)
             _term.Clear();
 
-        _term.Flush();
+        _term.Flush(_render);
         Interlocked.Exchange(ref isDrawing, false);
     }
 
@@ -54,7 +55,7 @@ public class DefaultTerminal
         if (isErr)
             _term.Clear();
 
-        _term.Flush();
+        _term.Flush(_render);
         Interlocked.Exchange(ref isDrawing, false);
     }
 

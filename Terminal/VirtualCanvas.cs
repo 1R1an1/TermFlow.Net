@@ -112,18 +112,18 @@ public sealed class VirtualCanvas : ICanvas
 
     /// <summary>Limpia todo el sub-canvas.</summary>
     public void Clear()
-        => ClearArea(0, 0, Area.Width - 1, Area.Height - 1);
+        => ClearArea(new() { X = 0, Y = 0, Width = Area.Width, Height = Area.Height });
 
     /// <summary>
     /// Limpia una fila del canvas virtual, únicamente sus columnas (no toda la fila del padre).
     /// </summary>
     /// <param name="y">Fila base 0 a limpiar.</param>
     /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="y"/> está fuera del rango del canvas virtual.</exception>
-    public void ClearLine(int y)
+    public void ClearLine(ushort y)
     {
         if (y < 0 || y >= Area.Height)
             throw new ArgumentOutOfRangeException(nameof(y), "La fila está fuera del sub-canvas.");
-        ClearArea(0, y, Area.Width - 1, y);
+        ClearArea(new() { X = 0, Y = y, Width = Area.Width, Y2 = y });
     }
 
     /// <summary>
@@ -135,22 +135,8 @@ public sealed class VirtualCanvas : ICanvas
     /// <param name="x2">Columna final base 0.</param>
     /// <param name="y2">Fila final base 0.</param>
     /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es negativa.</exception>
-    public void ClearArea(int x1, int y1, int x2, int y2)
-    {
-        if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0)
-            throw new ArgumentOutOfRangeException("Las coordenadas no pueden ser negativas.");
-
-        // Mismo criterio que el padre: coordenadas invertidas se ordenan
-        if (x1 > x2) (x1, x2) = (x2, x1);
-        if (y1 > y2) (y1, y2) = (y2, y1);
-
-        // Limitamos al sub-canvas para no borrar fuera de él
-        x2 = Math.Min(x2, Area.Width - 1);
-        y2 = Math.Min(y2, Area.Height - 1);
-        if (x1 > x2 || y1 > y2) return; // El área quedó afuera
-
-        _parent.ClearArea(Area.X + x1, Area.Y + y1, Area.X + x2, Area.Y + y2);
-    }
+    public void ClearArea(Rect area)
+        => _parent.ClearArea(new() { X = (ushort)(Area.X + area.X), Y = (ushort)(Area.Y + area.Y), X2 = (ushort)(Area.X + area.X2), Y2 = (ushort)(Area.Y + area.Y2) });
 
     /// <summary>
     /// Limpia una línea del canvas virtual desde una posición X hasta el final de su línea o un
@@ -165,7 +151,7 @@ public sealed class VirtualCanvas : ICanvas
     /// Si es menor que 0, limpia hasta el final de la línea, dejando sin tocar los últimos <c>-length</c> caracteres.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="x"/> o <paramref name="y"/> están fuera del canvas virtual.</exception>
-    public void ClearLineFrom(int x, int y, int length = 0)
+    public void ClearLineFrom(ushort x, ushort y, ushort length = 0)
     {
         if (y < 0 || y >= Area.Height)
             throw new ArgumentOutOfRangeException(nameof(y), "La fila está fuera del sub-canvas.");
@@ -173,11 +159,11 @@ public sealed class VirtualCanvas : ICanvas
             throw new ArgumentOutOfRangeException(nameof(x), "La columna está fuera del sub-canvas.");
 
         if (length == 0)
-            ClearArea(x, y, Area.Width - 1, y);
+            ClearArea(new() { X = x, Y = y, Width = Area.Width, Y2 = y });
         else
         {
             int endX = length < 0 ? Area.Width - (-length) - 1 : x + length - 1;
-            if (endX >= x) ClearArea(x, y, endX, y);
+            if (endX >= x) ClearArea(new() { X = x, Y = y, X2 = (ushort)endX, Y2 = y });
         }
     }
 
@@ -187,11 +173,12 @@ public sealed class VirtualCanvas : ICanvas
     /// <param name="x">Columna base 0.</param>
     /// <param name="y">Fila base 0.</param>
     /// <exception cref="ArgumentOutOfRangeException">Si las coordenadas (x, y) están fuera del canvas virtual.</exception>
-    public void ClearFromPoint(int x, int y)
+    public void ClearFromPoint(ushort x, ushort y)
     {
         if (y < 0 || y >= Area.Height || x < 0 || x >= Area.Width)
             throw new ArgumentOutOfRangeException("Las coordenadas (x, y) están fuera del sub-canvas.");
-        ClearArea(x, y, Area.Width - 1, Area.Height - 1);
+        ClearArea(new() { X = x, Y = y, Width = Area.Width, Height = Area.Height });
+        // _parent.ClearFromPoint(Area.X + x, Area.Y + y);
     }
 
     public void RenderWidget(IWidget widget, Rect area)

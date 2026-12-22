@@ -19,32 +19,7 @@ namespace TermFlow.Terminal;
 /// </summary>
 public class TermCanvas : ICanvas
 {
-    /// <summary>
-    /// Representa una celda individual del canvas virtual en memoria.
-    /// Almacena el carácter visible y su código de color ANSI asociado.
-    /// </summary>
-    private struct Cell
-    {
-        /// <summary>
-        /// El carácter visible a dibujar en la celda.
-        /// </summary>
-        public Rune Char;
-
-        /// <summary>
-        /// El código ANSI (color/estilo) aplicado al carácter.
-        /// Se almacena como <see cref="string"/> para facilitar la acumulación de múltiples secuencias ANSI
-        /// (ej: color de frente + negrita) sin instanciar objetos complejos.
-        /// </summary>
-        public string ColorCode;
-
-        /// <summary>
-        /// Indica si esta celda es la segunda mitad de un carácter wide (CJK, fullwidth, etc.).
-        /// </summary>
-        public bool IsContinuation;
-    }
-
-    private Cell[,] _buffer;       // Back  Buffer: lo que queremos dibujar
-    private Cell[,] _frontBuffer;  // Front Buffer: lo que la terminal realmente tiene ahora
+    private TermRender.Cell[,] _buffer;
     private bool[,] _dirty;
     private bool[,] _touched;
     private readonly List<(int X, int Y)> _touchedCells = [];
@@ -55,12 +30,10 @@ public class TermCanvas : ICanvas
     private ushort _width;
     private ushort _height;
     private bool _anyDirty = true;
-    private bool _forceClearScreen = false;
-    private (int X, int Y)? _pendingClearScreen = null; // Guarda la Y para el \x1b[J
-    private readonly Dictionary<int, int> _pendingClearLineX = []; // Y -> X para el \x1b[K
-    private string _cursorColor = ThemeColors.Reset;
-    private bool? _lastCursorVisible = null;
-    private (int X, int Y)? _lastCursorPos;
+    private bool _clearTerminal = false;
+    private int _minDirtyY = int.MaxValue;
+    private int _maxDirtyY = int.MinValue;
+    internal readonly Lock _syncLock = new();
 
     /// <summary>
     /// Obtiene o establece donde se posicionará el cursor real (base 0) de la consola en el próximo <see cref="Flush"/>.
@@ -86,10 +59,6 @@ public class TermCanvas : ICanvas
     public Rect Area { get { lock (_syncLock) return new() { Height = Height, Width = Width, X = 0, Y = 0 }; } }
 
 
-    private int _minDirtyY = int.MaxValue;
-    private int _maxDirtyY = int.MinValue;
-
-    private readonly Lock _syncLock = new();
 
     /// <summary>
     /// Inicializa una nueva instancia de <see cref="TermCanvas"/>.
@@ -103,7 +72,7 @@ public class TermCanvas : ICanvas
     /// <param name="newWidth">Nuevo ancho.</param>
     /// <param name="newHeight">Nuevo alto.</param>
     /// <exception cref="ArgumentOutOfRangeException">Si el ancho o alto son menores o iguales a 0.</exception>
-    private void Resize(ushort newWidth, ushort newHeight)
+    internal void Resize(ushort newWidth, ushort newHeight)
     {
         lock (_syncLock)
         {
@@ -111,15 +80,10 @@ public class TermCanvas : ICanvas
 
             _width = newWidth;
             _height = newHeight;
-            _frontBuffer = new Cell[newWidth, newHeight];
-            _buffer = new Cell[newWidth, newHeight];
+            _buffer = new TermRender.Cell[newWidth, newHeight];
             _dirty = new bool[newWidth, newHeight];
             _touched = new bool[newWidth, newHeight];
             _touchedCells.Clear();
-            _forceClearScreen = true;
-            _anyDirty = false;
-            _minDirtyY = int.MaxValue;
-            _maxDirtyY = int.MinValue;
         }
     }
 
@@ -137,10 +101,8 @@ public class TermCanvas : ICanvas
             _width = (ushort)width;
             _height = (ushort)height;
             _touched = new bool[width, height];
-            _frontBuffer = new Cell[width, height];
-            _buffer = new Cell[width, height];
+            _buffer = new TermRender.Cell[width, height];
             _dirty = new bool[width, height];
-            _forceClearScreen = true;
         }
     }
 
@@ -154,48 +116,25 @@ public class TermCanvas : ICanvas
     /// <param name="c">Nuevo carácter.</param>
     /// <param name="colorCode">Nuevo código de color ANSI. Se suele pasar <c>null</c> para limpiar.</param>
     /// <param name="forceDirty">Si no es <c>null</c>, fuerza el estado de suciedad de la celda al valor indicado.</param>
-    private void SetCell(int x, int y, Rune c, string colorCode, bool isContinuation = false, bool? forceDirty = null)
+    private void SetCell(int x, int y, Rune c, string colorCode, bool isContinuation = false)
     {
-        Cell front = _frontBuffer[x, y];
+        ref var cell = ref _buffer[x, y];
+        if (cell.Char == c && cell.ColorCode == colorCode && cell.IsContinuation == isContinuation)
+            return;
 
-        _touched[x, y] = true;
-        _touchedCells.Add((x, y));
+        cell.Char = c;
+        cell.ColorCode = colorCode;
+        cell.IsContinuation = isContinuation;
+        _dirty[x, y] = true;
+        _anyDirty = true;
+        if (y < _minDirtyY) _minDirtyY = y;
+        if (y > _maxDirtyY) _maxDirtyY = y;
 
-        if ((c == SpaceRune ? front.Char != SpaceRune && front.Char != EmptyRune : front.Char != c) || front.ColorCode != colorCode || front.IsContinuation != isContinuation)
+        if (!_touched[x, y])
         {
-            ModifyCell(x, y, c, colorCode, isContinuation, dirty: forceDirty ?? true);
-            _anyDirty = true;
-
-            if (y < _minDirtyY) _minDirtyY = y;
-            if (y > _maxDirtyY) _maxDirtyY = y;
+            _touched[x, y] = true;
+            _touchedCells.Add((x, y));
         }
-        else if (_buffer[x, y] is var cell && (c == SpaceRune ? cell.Char != SpaceRune && cell.Char != EmptyRune : cell.Char != c) || cell.ColorCode != colorCode || cell.IsContinuation != isContinuation)
-            ModifyCell(x, y, c, colorCode, isContinuation, dirty: false);
-    }
-    /// <summary>Modifica la celda posicionada en <paramref name="x"/>, <paramref name="y"/> con los parametros introducidos</summary>
-    private void ModifyCell(int x, int y, Rune c, string colorCode, bool isContinuation, bool dirty)
-    {
-        _buffer[x, y].Char = c;
-        _buffer[x, y].ColorCode = colorCode;
-        _buffer[x, y].IsContinuation = isContinuation;
-        _dirty[x, y] = dirty;
-    }
-
-    /// <summary>Modifica la celda fisica posicionada en <paramref name="x"/>, <paramref name="y"/> con los parametros introducidos</summary>
-    private bool SetFront(int x, int y, Rune c, string colorCode, bool isContinuation = false)
-    {
-        bool changed = _frontBuffer[x, y].Char != c || _frontBuffer[x, y].IsContinuation != isContinuation;
-        _frontBuffer[x, y].Char = c;
-        _frontBuffer[x, y].ColorCode = colorCode;
-        _frontBuffer[x, y].IsContinuation = isContinuation;
-        return changed;
-    }
-
-    /// <summary>Modifica la celda virtual y la celda fisica posicionada en <paramref name="x"/>, <paramref name="y"/> con los parametros introducidos</summary>
-    private bool SetAll(int x, int y, Rune c, string colorCode, bool isContinuation = false, bool? forceDirty = null)
-    {
-        SetCell(x, y, c, colorCode, isContinuation, forceDirty);
-        return SetFront(x, y, c, colorCode, isContinuation);
     }
 
     /// <summary>
@@ -206,14 +145,13 @@ public class TermCanvas : ICanvas
     {
         lock (_syncLock)
         {
-            Array.Clear(_frontBuffer);
             Array.Clear(_buffer);
             Array.Clear(_dirty);
             Array.Clear(_touched);
 
             _anyDirty = false;
             _touchedCells.Clear();
-            _forceClearScreen = true;
+            _clearTerminal = true;
             _minDirtyY = int.MaxValue;
             _maxDirtyY = int.MinValue;
         }
@@ -309,7 +247,7 @@ public class TermCanvas : ICanvas
                             {
                                 SetCell(currentX, currentY, r, currentColorCode);
                                 if (w == 2 && currentX + 1 < _width && currentX + 1 <= clip)
-                                    SetCell(currentX + 1, currentY, EmptyRune, currentColorCode, isContinuation: true);
+                                    SetCell(currentX + 1, currentY, SpaceRune, currentColorCode, isContinuation: true);
                             }
                             currentX += w;
                         }
@@ -335,13 +273,13 @@ public class TermCanvas : ICanvas
     }
 
     /// <summary>Limpia una celda y, si corresponde, su vecina wide para no dejar mitades huérfanas.</summary>
-    private void ClearCellWideAware(int x, int y, bool? forceDirty = null)
+    private void ClearCellWideAware(int x, int y)
     {
         if (x + 1 < _width && _buffer[x + 1, y].IsContinuation)
-            SetCell(x + 1, y, SpaceRune, null, forceDirty: forceDirty);
+            SetCell(x + 1, y, SpaceRune, null);
         if (x > 0 && _buffer[x, y].IsContinuation)
-            SetCell(x - 1, y, SpaceRune, null, forceDirty: forceDirty);
-        SetCell(x, y, SpaceRune, null, forceDirty: forceDirty);
+            SetCell(x - 1, y, SpaceRune, null);
+        SetCell(x, y, SpaceRune, null);
     }
 
     /// <summary>
@@ -349,162 +287,49 @@ public class TermCanvas : ICanvas
     /// </summary>
     /// <param name="y">Fila base 0 a limpiar.</param>
     /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="y"/> está fuera del rango del canvas.</exception>
-    public void ClearLine(int y)
+    public void ClearLine(ushort y)
     {
-        if (y < 0 || y >= _height) throw new ArgumentOutOfRangeException(nameof(y), "La fila está fuera del canvas.");
-
         lock (_syncLock)
         {
-            // Actualizamos el buffer interno para que se sepa que está vacío
-            bool changed = false;
-            for (int x = 0; x < _width; x++)
-                changed |= SetAll(x, y, EmptyRune, null, forceDirty: false);
+            if (y < 0 || y >= _height) throw new ArgumentOutOfRangeException(nameof(y), "La fila está fuera del canvas.");
 
-            if (changed)
-                _pendingClearLineX[y] = 0;
+            for (int x = 0; x < _width; x++)
+                SetCell(x, y, SpaceRune, null);
         }
     }
 
-    /// <summary>
-    /// Renderiza en la consola real. Recorre la matriz y SÓLO mueve el cursor
-    /// y escribe donde haya bloques de caracteres que cambiaron (Dirty).
-    /// Si <see cref="_forceClearScreen"/> está activo, manda un ANSI Clear limpiando la consola entera antes de renderizar.
-    /// </summary>
-    internal void Flush()
+    internal void Flush(TermRender render)
     {
-        string output;
-
         lock (_syncLock)
         {
-            if (!_anyDirty && !_forceClearScreen && _lastCursorVisible == CursorVisible && CursorPos == _lastCursorPos) return;
+            if (!_anyDirty && !_clearTerminal) return;
 
-            var sb = new StringBuilder(4096);
+            ushort w = (ushort)Console.WindowWidth, h = (ushort)Console.WindowHeight;
+            render.Render(_buffer, _dirty, _minDirtyY, _maxDirtyY, _clearTerminal);
+            render.Resize(w, h);
+            Resize(w, h);
 
-            if (_forceClearScreen)
+            _anyDirty = false;
+            _clearTerminal = false;
+            _minDirtyY = 0;
+            _maxDirtyY = 0;
+            foreach (var (tx, ty) in _touchedCells)
             {
-                sb.Append(ThemeColors.Reset);
-                _cursorColor = ThemeColors.Reset;
-                sb.Append("\x1b[2J");
-                _forceClearScreen = false;
-            }
-
-            int? cursorX = null;
-            int? cursorY = null;
-
-            if (_anyDirty)
-            {
-                int startY, endY;
-
-                startY = Math.Max(0, _minDirtyY);
-                if (_pendingClearScreen.HasValue && _pendingClearScreen.Value.Y < startY)
-                    startY = _pendingClearScreen.Value.Y;
-                endY = Math.Min(_height - 1, _maxDirtyY);
-
-                for (int y = startY; y <= endY; y++)
+                ref var cell = ref _buffer[tx, ty];
+                if ((cell.Char != EmptyRune && cell.Char != SpaceRune) || (cell.ColorCode != null && cell.ColorCode != ThemeColors.Reset))
                 {
-                    // --- INYECCIÓN DEL COMANDO \x1b[J ---
-                    if (_pendingClearScreen.HasValue && _pendingClearScreen.Value.Y == y)
-                    {
-                        sb.Append(ThemeColors.Reset);
-                        _cursorColor = ThemeColors.Reset;
-                        sb.Append($"\x1b[{y + 1};{_pendingClearScreen.Value.X + 1}H\x1b[J");
-                        _pendingClearScreen = null;
-                    }
-                    // --- INYECCIÓN DEL COMANDO \x1b[K (Si lo hubiera para esta línea) ---
-                    if (_pendingClearLineX.TryGetValue(y, out int clearX))
-                    {
-                        sb.Append(ThemeColors.Reset);
-                        _cursorColor = ThemeColors.Reset;
-
-                        sb.Append($"\x1b[{y + 1};{clearX + 1}H\x1b[K");
-                        _pendingClearLineX.Remove(y);
-                    }
-
-                    // Redibujar las celdas dirty de la fila.
-                    for (int x = 0; x < _width; x++)
-                    {
-                        if (_dirty[x, y])
-                        {
-                            if (_buffer[x, y].IsContinuation)
-                            {
-                                SetFront(x, y, _buffer[x, y].Char, _buffer[x, y].ColorCode, isContinuation: true);
-                                _dirty[x, y] = false;
-                                continue;
-                            }
-
-                            string cellColor = _buffer[x, y].ColorCode;
-                            if (string.IsNullOrEmpty(cellColor)) cellColor = ThemeColors.Reset;
-
-                            if (cursorX != x || cursorY != y)
-                            {
-                                sb.Append($"\x1b[{y + 1};{x + 1}H");
-                                cursorX = x;
-                                cursorY = y;
-                            }
-                            if (cellColor != _cursorColor)
-                            {
-                                sb.Append(ThemeColors.Reset + (cellColor == ThemeColors.Reset ? "" : cellColor));
-                                _cursorColor = cellColor;
-                            }
-
-                            bool isWide = x + 1 < _width && _buffer[x + 1, y].IsContinuation;
-                            sb.Append(_buffer[x, y].Char.ToString());
-                            SetFront(x, y, _buffer[x, y].Char, _buffer[x, y].ColorCode, isContinuation: false);
-
-                            if (isWide)
-                            {
-                                SetFront(x + 1, y, _buffer[x + 1, y].Char, _buffer[x + 1, y].ColorCode, isContinuation: true);
-                                _dirty[x + 1, y] = false;
-                                cursorX += 2;
-                            }
-                            else
-                                cursorX++;
-
-                            _dirty[x, y] = false;
-                        }
-                        else
-                            cursorX = null;
-                    }
+                    cell.Char = SpaceRune;
+                    cell.ColorCode = null;
+                    cell.IsContinuation = false;
+                    _dirty[tx, ty] = true;
+                    _anyDirty = true;
+                    if (ty < _minDirtyY) _minDirtyY = ty;
+                    if (ty > _maxDirtyY) _maxDirtyY = ty;
                 }
-                _pendingClearLineX.Clear();
-                _anyDirty = false;
-                _minDirtyY = int.MaxValue;
-                _maxDirtyY = int.MinValue;
+                _touched[tx, ty] = false;
             }
-
-            // --- Lógica de Cursor Real ---
-            if (CursorVisible && CursorPos.HasValue && (cursorX != CursorPos.Value.X || cursorY != CursorPos.Value.Y))
-                sb.Append($"\x1b[{CursorPos.Value.Y + 1};{CursorPos.Value.X + 1}H");
-
-            _lastCursorPos = CursorPos;
-
-            if (_lastCursorVisible != CursorVisible)
-                sb.Append(CursorVisible ? "\x1b[?25h" : "\x1b[?25l");
-
-            _lastCursorVisible = CursorVisible;
-            output = sb.Length > 0 ? sb.ToString() : null;
-
-            Resize((ushort)Console.WindowWidth, (ushort)Console.WindowHeight);
+            _touchedCells.Clear();
         }
-        if (output != null)
-            Console.Write(output);
-
-        foreach (var (tx, ty) in _touchedCells)
-        {
-            ref var cell = ref _buffer[tx, ty];
-            if ((cell.Char != EmptyRune && cell.Char != SpaceRune) || cell.ColorCode != null)
-            {
-                cell.Char = SpaceRune;
-                cell.ColorCode = null;
-                cell.IsContinuation = false;
-                _dirty[tx, ty] = true;
-                _anyDirty = true;
-                if (ty < _minDirtyY) _minDirtyY = ty;
-                if (ty > _maxDirtyY) _maxDirtyY = ty;
-            }
-            _touched[tx, ty] = false;
-        }
-        _touchedCells.Clear();
     }
 
     /// <summary>
@@ -516,43 +341,18 @@ public class TermCanvas : ICanvas
     /// <param name="x2">Columna final base 0.</param>
     /// <param name="y2">Fila final base 0.</param>
     /// <exception cref="ArgumentOutOfRangeException">Si alguna coordenada es negativa.</exception>
-    public void ClearArea(int x1, int y1, int x2, int y2)
+    public void ClearArea(Rect area)
     {
-        if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0)
-            throw new ArgumentOutOfRangeException("Las coordenadas no pueden ser negativas.");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(area.X, Width);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(area.Y, Height);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(area.X2, Width);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(area.Y2, Height);
 
         lock (_syncLock)
         {
-            // Ordenamos las coordenadas por si vienen invertidas
-            if (x1 > x2) (x1, x2) = (x2, x1);
-            if (y1 > y2) (y1, y2) = (y2, y1);
-
-            // Limitamos al tamaño del canvas (clamping)
-            x1 = Math.Max(0, x1);
-            y1 = Math.Max(0, y1);
-            x2 = Math.Min(_width - 1, x2);
-            y2 = Math.Min(_height - 1, y2);
-
-            // Si las coordenadas quedaron fuera de rango, no hay nada que limpiar
-            if (x1 > x2 || y1 > y2) return;
-
-            // OPTIMIZACIÓN: Si el área cubre todo el ancho de la consola, usamos \x1b[K
-            if (x2 == _width - 1)
-            {
-                for (int y = y1; y <= y2; y++)
-                {
-                    bool changed = false;
-                    for (int x = x1; x < _width; x++)
-                        changed |= SetAll(x, y, EmptyRune, null, forceDirty: false);
-
-                    if (changed)
-                        _pendingClearLineX[y] = x1;
-                }
-            }
-            else
-                for (int y = y1; y <= y2; y++)
-                    for (int x = x1; x <= x2; x++)
-                        ClearCellWideAware(x, y, null);
+            for (int y = area.Y; y <= area.Y2; y++)
+                for (int x = area.X; x <= area.X2; x++)
+                    ClearCellWideAware(x, y);
         }
     }
 
@@ -569,30 +369,22 @@ public class TermCanvas : ICanvas
     /// dejando sin tocar los últimos <c>-length</c> caracteres.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">Si <paramref name="x"/> o <paramref name="y"/> están fuera del canvas.</exception>
-    public void ClearLineFrom(int x, int y, int length = 0)
+    public void ClearLineFrom(ushort x, ushort y, ushort length = 0)
     {
-        if (y < 0 || y >= _height) throw new ArgumentOutOfRangeException(nameof(y), "La fila está fuera del canvas.");
-        if (x < 0 || x >= _width) throw new ArgumentOutOfRangeException(nameof(x), "La columna está fuera del canvas.");
-
         lock (_syncLock)
         {
+            if (y < 0 || y >= _height) throw new ArgumentOutOfRangeException(nameof(y), "La fila está fuera del canvas.");
+            if (x < 0 || x >= _width) throw new ArgumentOutOfRangeException(nameof(x), "La columna está fuera del canvas.");
+
             if (length == 0)
             {
-                int startX = x;
-                if (_buffer[x, y].IsContinuation)
-                    startX = x - 1;
-
-                bool changed = false;
-                for (int i = startX; i < _width; i++)
-                    changed |= SetAll(i, y, EmptyRune, null, forceDirty: false);
-
-                if (changed)
-                    _pendingClearLineX[y] = startX;
+                for (int i = x; i < _width; i++)
+                    ClearCellWideAware(i, y);
             }
             else
             {
                 int endX = length < 0 ? _width - -length - 1 : x + length - 1;
-                if (endX >= x) ClearArea(x, y, endX, y);
+                if (endX >= x) ClearArea(new() { X = x, Y = y, X2 = (ushort)endX, Y2 = y });
             }
         }
     }
@@ -604,7 +396,7 @@ public class TermCanvas : ICanvas
     /// <param name="x">Columna base 0.</param>
     /// <param name="y">Fila base 0.</param>
     /// <exception cref="ArgumentOutOfRangeException">Si las coordenadas están fuera del canvas.</exception>
-    public void ClearFromPoint(int x, int y)
+    public void ClearFromPoint(ushort x, ushort y)
     {
         if (y < 0 || y >= _height || x < 0 || x >= _width)
             throw new ArgumentOutOfRangeException("Las coordenadas (x, y) están fuera del canvas.");
@@ -613,13 +405,9 @@ public class TermCanvas : ICanvas
         {
             int startX = _buffer[x, y].IsContinuation ? x - 1 : x;
 
-            bool changed = false;
             for (int j = y; j < _height; j++)
                 for (int i = (j == y) ? startX : 0; i < _width; i++)
-                    changed |= SetAll(i, j, EmptyRune, null, forceDirty: false);
-
-            if (changed)
-                _pendingClearScreen = (startX, y);
+                    ClearCellWideAware(i, j);
         }
     }
 
