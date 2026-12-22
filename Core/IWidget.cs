@@ -4,5 +4,5 @@ namespace TermFlow.Core;
 
 public interface IWidget
 {
-    public void Render(ICanvas canvas);
+    void Render(ICanvas canvas, Rect area);
 }

@@ -33,7 +33,7 @@ internal class Program
         "Salir"
     ];
 
-    private static async Task Main()
+    private static void Main()
     {
         TermCanvasDemo.Run();
         return;

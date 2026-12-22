@@ -86,7 +86,6 @@ public static class TermCanvasDemo
                 while (history.Count > graphW) history.Dequeue();
 
                 canvas.WriteAt(2, 2, " CPU Usage (Real Process) ", AnsiColor.Green);
-                canvas.ClearArea(graphX, graphY, graphX + 1, graphY + graphH - 1);
 
                 int[] histArray = [.. history];
                 for (int i = 0; i < histArray.Length; i++)
@@ -98,10 +97,10 @@ public static class TermCanvasDemo
                     {
                         char c = y == barH - 1 ? '▀' : '█';
                         AnsiColor color = val > 80 ? AnsiColor.Red : (val > 50 ? AnsiColor.Yellow : AnsiColor.Green);
-                        canvas.WriteAtAndClear(graphX + i, graphY + graphH - 1 - y, c.ToString(), color, 1);
+                        canvas.WriteAt(graphX + i, graphY + graphH - 1 - y, c.ToString(), color);
                     }
                 }
-                try { canvas.WriteAtAndClear(graphX, graphY + graphH + 1, $"Fake usage: {cpuPercent:D2}%, Real usage: {cpuUsed / timePassed / Environment.ProcessorCount * 100.0:F2} (Cores: {Environment.ProcessorCount})", AnsiColor.White, -1); } catch { }
+                try { canvas.WriteAt(graphX, graphY + graphH + 1, $"Fake usage: {cpuPercent:D2}%, Real usage: {cpuUsed / timePassed / Environment.ProcessorCount * 100.0:F2} (Cores: {Environment.ProcessorCount})", AnsiColor.White); } catch { }
 
                 // 4. Panel de Logs
                 int logX = width / 2 + 2;
@@ -122,7 +121,7 @@ public static class TermCanvasDemo
                     AnsiColor logColor = log.Contains("ERROR") ? AnsiColor.Red :
                                          log.Contains("GC") ? AnsiColor.Yellow : AnsiColor.White;
 
-                    try { canvas.WriteAtAndClear(logX, logY, log, logColor, -3); } catch { }
+                    try { canvas.WriteAt(logX, logY, log, logColor); } catch { }
                     logY++;
                 }
 
@@ -140,7 +139,6 @@ public static class TermCanvasDemo
         // Pantalla final
         term.Draw(canvas =>
         {
-            canvas.Clear();
             canvas.CursorPos = null;
             var finalText = " DEMO FINALIZADA CORRECTAMENTE ";
             int centerX = canvas.Width / 2 - finalText.Length / 2;

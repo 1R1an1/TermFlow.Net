@@ -166,7 +166,7 @@ public static class CanvasExt
 
             int currentY = bottomToTop ? (y - i) : (y + i);
             string text = formatter is null ? items[itemIndex].ToString() : formatter(items[itemIndex], itemIndex);
-            canvas.WriteAtAndClear(x, currentY, text);
+            canvas.WriteAt(x, currentY, text);
         }
 
         // Limpiamos las líneas que sobran

@@ -8,28 +8,24 @@ namespace TermFlow.Core
     /// <summary>
     /// Pequeña estructura de estado que centraliza la matemática del scroll y cursor.
     /// </summary>
-    public struct ScrollState
+    public static class ScrollState
     {
-        /// <summary>Desplazamiento actual de la ventana visible (índice del primer item mostrado).</summary>
-        private int scroll;
-
         /// <summary>
         /// Actualiza la ventana del scroll.
         /// </summary>
         /// <param name="cursorPosition">Nueva posición del cursor.</param>
+        /// <param name="currentScroll">El scroll anterior a actualizar.</param>
         /// <param name="totalItems">Cantidad total de ítems en la lista.</param>
         /// <param name="area">Area en la que estan los items.</param>
-        /// <returns>Devuelve el scroll actual.</returns>
-        public int Update(ref int cursorPosition, int totalItems, Rect area)
+        public static void Update(ref int cursorPosition, ref int currentScroll, int totalItems, Rect area)
         {
             cursorPosition = Math.Clamp(cursorPosition, 0, Math.Max(totalItems - 1, 0));
 
             if (area.Height == 0)
-                return scroll;
+                return;
 
-            if (cursorPosition < scroll) scroll = cursorPosition;
-            else if (cursorPosition >= scroll + area.Height) scroll = cursorPosition - area.Height + 1;
-            return scroll;
+            if (cursorPosition < currentScroll) currentScroll = cursorPosition;
+            else if (cursorPosition >= currentScroll + area.Height) currentScroll = cursorPosition - area.Height + 1;
         }
     }
 }
