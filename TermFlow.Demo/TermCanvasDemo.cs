@@ -146,8 +146,5 @@ public static class TermCanvasDemo
             canvas.WriteAt(centerX, centerY, finalText, AnsiColor.Green + AnsiColor.Bold);
         });
         Thread.Sleep(2500);
-
-        Console.CursorVisible = true;
-        Engine.AlternateBuffer(false);
     }
 }
